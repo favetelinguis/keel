@@ -547,16 +547,17 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 		return nil, 0, err
 	}
 
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 20
+	var queryArgs []any
+	queryArgs = append(queryArgs, args...)
+	limitSQL := ""
+	if filter.Limit > 0 {
+		limitSQL = "\n\t\tLIMIT ?"
+		queryArgs = append(queryArgs, filter.Limit)
 	}
-	queryArgs := append(append([]any{}, args...), limit)
 	rows, err := idx.db.Query(`
 		SELECT id, type, status, triage, meta, system, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities `+whereClause+`
-		ORDER BY created_at ASC, id ASC
-		LIMIT ?
+		ORDER BY created_at ASC, id ASC`+limitSQL+`
 	`, queryArgs...)
 	if err != nil {
 		return nil, 0, err
@@ -645,18 +646,19 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 		return nil, 0, err
 	}
 
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 20
+	var queryArgs []any
+	queryArgs = append(queryArgs, args...)
+	limitSQL := ""
+	if filter.Limit > 0 {
+		limitSQL = "\n\t\tLIMIT ?"
+		queryArgs = append(queryArgs, filter.Limit)
 	}
-	queryArgs := append(append([]any{}, args...), limit)
 	rows, err := idx.db.Query(`
 		SELECT e.id, e.type, e.status, e.meta, e.system, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`
-		ORDER BY bm25(entities_fts), e.created_at ASC
-		LIMIT ?
+		ORDER BY bm25(entities_fts), e.created_at ASC`+limitSQL+`
 	`, queryArgs...)
 	if err != nil {
 		return nil, 0, err
@@ -682,7 +684,15 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 		}
 		out = append(out, SearchResult{EntityRow: r, MatchedAvoid: matchedAvoid})
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		if err := idx.enrichRow(&out[i].EntityRow); err != nil {
+			return nil, 0, err
+		}
+	}
+	return out, total, nil
 }
 
 func buildFTSQuery(raw string) string {

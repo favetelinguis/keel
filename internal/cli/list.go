@@ -37,13 +37,18 @@ func newListCommand(opts Options) *cobra.Command {
 			}
 			defer func() { _ = idx.Close() }()
 
+			effectiveLimit := limit
+			if tsv && !cmd.Flags().Changed("limit") {
+				effectiveLimit = 0
+			}
+
 			rows, total, err := idx.List(index.ListFilter{
 				Type:   entityType,
 				System: system,
 				Status: status,
 				Triage: triage,
 				Label:  label,
-				Limit:  limit,
+				Limit:  effectiveLimit,
 			})
 			if err != nil {
 				return failErr(opts, 1, err)
@@ -99,7 +104,7 @@ func newListCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", "", "filter by status (open, in_progress, closed)")
 	cmd.Flags().StringVar(&triage, "triage", "", "filter by triage state")
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")
-	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of records to return")
+	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of records to return (0 for unlimited; --tsv defaults to unlimited)")
 	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd

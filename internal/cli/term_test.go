@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -313,6 +314,20 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		if !strings.Contains(res.Stdout, "NEXT:") {
 			t.Fatalf("expected NEXT: footer in search human mode:\n%s", res.Stdout)
 		}
+
+		tsvRes := execCLI(t, repo, "search", "backlog", "--tsv")
+		assertExitCode(t, tsvRes, 0)
+		lines := strings.Split(strings.TrimSpace(tsvRes.Stdout), "\n")
+		if len(lines) != 1 {
+			t.Fatalf("expected 1 search --tsv line, got %d:\n%s", len(lines), tsvRes.Stdout)
+		}
+		cols := strings.Split(lines[0], "\t")
+		if len(cols) != 6 {
+			t.Fatalf("expected 6 TSV columns, got %d: %q", len(cols), lines[0])
+		}
+		if cols[0] != "TERM-20260405-0002" || cols[3] != "avoid=backlog" || cols[5] != "Frontier" {
+			t.Fatalf("expected avoid=backlog in TSV meta column, got %#v", cols)
+		}
 	})
 
 	t.Run("deleting or corrupting index.db rebuilds losslessly on next read", func(t *testing.T) {
@@ -335,6 +350,68 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		assertExitCode(t, res2, 0)
 		if !strings.Contains(res2.Stdout, "TERM-20260405-0001") || !strings.Contains(res2.Stdout, "TERM-20260405-0002") {
 			t.Fatalf("expected lossless rebuild after corruption:\n%s", res2.Stdout)
+		}
+	})
+}
+
+func TestTSVUncappedByDefault(t *testing.T) {
+	repo := initGitRepo(t)
+	assertExitCode(t, execCLI(t, repo, "init"), 0)
+
+	base := time.Date(2026, 4, 6, 9, 0, 0, 0, time.UTC)
+	for i := 1; i <= 25; i++ {
+		ts := base.Add(time.Duration(i) * time.Minute)
+		b := [2]byte{0x40, byte(i)}
+		assertExitCode(t, execCLICustom(t, cli.Options{
+			WorkDir: repo,
+			Clock:   func() time.Time { return ts },
+			Rand:    bytes.NewReader(b[:]),
+		}, "new", "term", fmt.Sprintf("Concept %02d", i), "-d", "Shared bulkterm definition."), 0)
+
+		issID := createIssueAt(t, repo, ts, [2]byte{0x41, byte(i)}, fmt.Sprintf("Ready task %02d", i), "--kind", "task")
+		assertExitCode(t, execCLI(t, repo, "update", issID, "--triage", "ready-for-agent"), 0)
+	}
+
+	t.Run("list --tsv returns all rows unless --limit is explicitly set", func(t *testing.T) {
+		res := execCLI(t, repo, "list", "--type", "term", "--tsv")
+		assertExitCode(t, res, 0)
+		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+		if len(lines) != 25 {
+			t.Fatalf("expected 25 uncapped list --tsv rows, got %d", len(lines))
+		}
+
+		limited := execCLI(t, repo, "list", "--type", "term", "--tsv", "--limit", "5")
+		assertExitCode(t, limited, 0)
+		limLines := strings.Split(strings.TrimSpace(limited.Stdout), "\n")
+		if len(limLines) != 5 {
+			t.Fatalf("expected 5 rows with explicit --limit 5, got %d", len(limLines))
+		}
+
+		humanAll := execCLI(t, repo, "list", "--type", "term", "--limit", "0")
+		assertExitCode(t, humanAll, 0)
+		if strings.Contains(humanAll.Stdout, "showing 20 of 25") {
+			t.Fatalf("expected --limit 0 to disable truncation:\n%s", humanAll.Stdout)
+		}
+		if !strings.Contains(humanAll.Stdout, "Concept 25") {
+			t.Fatalf("expected Concept 25 in --limit 0 output:\n%s", humanAll.Stdout)
+		}
+	})
+
+	t.Run("search --tsv returns all matches uncapped", func(t *testing.T) {
+		res := execCLI(t, repo, "search", "bulkterm", "--tsv")
+		assertExitCode(t, res, 0)
+		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+		if len(lines) != 25 {
+			t.Fatalf("expected 25 uncapped search --tsv rows, got %d", len(lines))
+		}
+	})
+
+	t.Run("ready --tsv returns all frontier issues uncapped", func(t *testing.T) {
+		res := execCLI(t, repo, "ready", "--tsv")
+		assertExitCode(t, res, 0)
+		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+		if len(lines) != 25 {
+			t.Fatalf("expected 25 uncapped ready --tsv rows, got %d", len(lines))
 		}
 	})
 }

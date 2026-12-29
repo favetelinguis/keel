@@ -94,23 +94,23 @@ keel check
 - `keel init [--install]` — Initialize `.keel/` in the current repository.
 - `keel install [--global] [--force] [--no-agents-md]` — Install embedded skills and maintain the `<!-- keel:begin -->` ... `<!-- keel:end -->` block in `AGENTS.md`.
 - `keel check [--base <ref>] [--json]` — Verify YAML schema, Layer 1 SHA-256 ADR seals, Layer 2 Git base-ref ADR immutability, Requirement file/Go-symbol anchors, and glossary/policy rules.
-- `keel affected [--base <ref>]` — List active Requirements affected by current Git diff changes.
+- `keel affected [--base <ref>] [--tsv]` — List active Requirements affected by current Git diff changes.
 
 ### Knowledge & Context Packets
 
 - `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
-- `keel context --issue <id>` / `--system <name>` / `--diff` — Assemble a Context Packet for an issue, subsystem, or Git diff.
-- `keel search <query>` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
+- `keel context --issue <id>` / `--system <name>` / `--review` — Assemble a Context Packet for an issue, subsystem, or code review.
+- `keel search <query> [--tsv]` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
 - `keel show <id|term-name>` — Inspect any record by ID or canonical Term name.
-- `keel list [--type issue|term|adr|req] [--tsv]` — List records (with `--tsv` for scripting and `fzf`).
+- `keel list [--type issue|term|adr|req] [--tsv]` — List records (with uncapped `--tsv` for scripting and `fzf`).
 
 ### Work Tracking & Dependency-Graph Triage
 
 - `keel new <issue|term|adr|req>` — Create a new record (supports `--edit` and `--template`).
 - `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) or update/seal a draft ADR (`--accept`).
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
-- `keel ready` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
-- `keel triage` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.
+- `keel ready [--tsv]` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
+- `keel triage [--brief | --next | --tsv]` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.
 - `keel plan` — Group open work into parallel execution tracks, blocked chains, or epic rollups.
 
 ### Editing
@@ -122,29 +122,67 @@ keel check
 
 ## Copy-Paste `fzf` + `$EDITOR` Recipes
 
-Keel's `--tsv` output is designed to pipe cleanly into `fzf` and `$EDITOR`:
+Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 6-column schema:
+
+```text
+1:id   2:type   3:status   4:meta   5:system   6:title
+```
+
+Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by title/name while keeping `{1}` available for previews, editing (`become`), and `--accept-nth=1` output (requires `fzf` 0.59+ for `{N}` templates):
 
 ```bash
-# Browse and preview any record, then open it in $EDITOR via `keel edit`
+# Browse all records by [type] and title, preview in color, and edit in $EDITOR
 keel list --tsv | \
-  fzf --delimiter='\t' --with-nth=1,2,3,4 \
-      --preview 'keel show {1}' \
-      --preview-window='right:60%:wrap' | \
-  cut -f1 | xargs -r keel edit
+  fzf --delimiter='\t' --with-nth='[{2}] {6}' \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:60%:wrap' \
+      --bind 'enter:become(keel edit {1})'
 
-# Pick an actionable Frontier issue and claim it
-keel ready --tsv | \
-  fzf --delimiter='\t' --preview 'keel show {1}' | \
-  cut -f1 | xargs -r -I{} keel update {} --claim --actor "$USER"
+# Glossary lookup: scan canonical Term names only, preview definitions & Avoid lists
+keel list --type term --tsv | \
+  fzf --delimiter='\t' --with-nth=6 \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:65%:wrap' \
+      --bind 'enter:become(keel edit {1})'
 
-# Search across all records (including avoided Term synonyms) and inspect
-keel search "${1:-index}" --tsv | \
-  fzf --delimiter='\t' --preview 'keel show {1}' | \
-  cut -f1 | xargs -r keel show
+# Live FTS5 search-as-you-type (searches full bodies, ADR decisions, and term.avoid[] synonyms)
+keel list --tsv | \
+  fzf --disabled --delimiter='\t' --with-nth='[{2}] {6}  {4}' \
+      --bind 'change:reload:[ -n {q} ] && keel search {q} --tsv || keel list --tsv' \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:60%:wrap' \
+      --bind 'enter:become(keel edit {1})'
 
-# Preview a Context Packet for any tracked file in the repo
+# Triage & claim open issues (shows bucket, new-activity counts, and unblock leverage)
+keel triage --tsv | \
+  fzf --delimiter='\t' --with-nth='[{4}] {6}' \
+      --header='Enter: edit | Ctrl-X: claim | Ctrl-P: context packet' \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:60%:wrap' \
+      --bind "ctrl-x:execute-silent(keel update {1} --claim --actor \"$USER\")+reload(keel triage --tsv)" \
+      --bind 'ctrl-p:preview(keel context --issue {1})' \
+      --bind 'enter:become(keel edit {1})'
+
+# Inspect active Requirements affected by your current Git diff
+keel affected --tsv | \
+  fzf --delimiter='\t' --with-nth='[{4}] {6}' \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:60%:wrap' \
+      --bind 'enter:become(keel edit {1})'
+
+# Preview a Context Packet for any tracked file (Ctrl-R: --review invariants, Enter: edit file)
 git ls-files | \
-  fzf --preview 'keel context --for {}' --preview-window='right:65%:wrap'
+  fzf --header='Enter: edit file | Ctrl-R: --review invariants' \
+      --preview 'keel context --for {}' \
+      --preview-window='right:65%:wrap' \
+      --bind 'ctrl-r:preview(keel context --for {} --review)' \
+      --bind 'enter:become(${EDITOR:-vi} {})'
+
+# Pick any record by title and print its ID (pipe to wl-copy / pbcopy or command substitution)
+keel list --tsv | \
+  fzf --delimiter='\t' --with-nth='[{2}] {6}' --accept-nth=1 \
+      --preview 'keel show --color always {1}' \
+      --preview-window='right:60%:wrap'
 ```
 
 ---

@@ -234,6 +234,50 @@ func TestTriageBucketsBriefAndNext(t *testing.T) {
 			t.Fatalf("unexpected --next item: %+v (want %s, direct=1, transitive=2, depth=3)", got, highLevID)
 		}
 	})
+
+	t.Run("triage --tsv emits 6-column rows across buckets with activity and unblock metadata", func(t *testing.T) {
+		res := execCLI(t, dir, "triage", "--tsv")
+		assertExitCode(t, res, 0)
+		if strings.Contains(res.Stdout, "NEXT:") {
+			t.Fatalf("NEXT: footer must be suppressed in --tsv mode:\n%s", res.Stdout)
+		}
+		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+		if len(lines) != 6 {
+			t.Fatalf("expected 6 triage --tsv rows, got %d:\n%s", len(lines), res.Stdout)
+		}
+		wantOrder := []struct {
+			id   string
+			meta string
+		}{
+			{ntID, "needs-triage"},
+			{niActiveID, "needs-info (+1)"},
+			{niQuietID, "needs-info"},
+			{lowLevID, "ready-for-agent"},
+			{highLevID, "ready-for-agent (unblocks 2)"},
+			{humanID, "ready-for-human"},
+		}
+		for i, want := range wantOrder {
+			cols := strings.Split(lines[i], "\t")
+			if len(cols) != 6 {
+				t.Fatalf("row %d: expected 6 TSV columns, got %d: %q", i, len(cols), lines[i])
+			}
+			if cols[0] != want.id || cols[1] != "issue" || cols[3] != want.meta {
+				t.Fatalf("row %d: got id=%q type=%q meta=%q, want id=%q type=issue meta=%q",
+					i, cols[0], cols[1], cols[3], want.id, want.meta)
+			}
+		}
+
+		nextRes := execCLI(t, dir, "triage", "--next", "--tsv")
+		assertExitCode(t, nextRes, 0)
+		nextLines := strings.Split(strings.TrimSpace(nextRes.Stdout), "\n")
+		if len(nextLines) != 1 {
+			t.Fatalf("expected 1 line from triage --next --tsv, got %d:\n%s", len(nextLines), nextRes.Stdout)
+		}
+		nextCols := strings.Split(nextLines[0], "\t")
+		if len(nextCols) != 6 || nextCols[0] != highLevID || nextCols[3] != "ready-for-agent (unblocks 2)" {
+			t.Fatalf("unexpected triage --next --tsv columns: %#v", nextCols)
+		}
+	})
 }
 
 func TestPlanTracksBlockedAndEpic(t *testing.T) {

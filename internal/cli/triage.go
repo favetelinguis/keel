@@ -11,6 +11,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 	var (
 		brief   bool
 		next    bool
+		tsv     bool
 		jsonOut bool
 	)
 
@@ -35,6 +36,21 @@ func newTriageCommand(opts Options) *cobra.Command {
 					}
 					return enc.Encode(item)
 				}
+				if tsv {
+					if !ok {
+						return nil
+					}
+					meta := item.Triage
+					if meta == "" && len(item.Labels) > 0 {
+						meta = item.Labels[0]
+					}
+					if item.TransitiveUnblocks > 0 {
+						meta = fmt.Sprintf("%s (unblocks %d)", meta, item.TransitiveUnblocks)
+					}
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\n",
+						item.ID, item.Status, meta, item.System, item.Title)
+					return nil
+				}
 				if !ok {
 					_, _ = fmt.Fprintf(opts.Stdout, "No actionable Frontier items available.\nNEXT: run `keel triage` to review pending triage buckets.\n")
 					return nil
@@ -50,6 +66,34 @@ func newTriageCommand(opts Options) *cobra.Command {
 				enc := json.NewEncoder(opts.Stdout)
 				enc.SetIndent("", "  ")
 				return enc.Encode(rep)
+			}
+
+			if tsv {
+				for _, it := range rep.NeedsTriage {
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\tneeds-triage\t%s\t%s\n",
+						it.ID, it.Status, it.System, it.Title)
+				}
+				for _, it := range rep.NeedsInfo {
+					meta := "needs-info"
+					if it.HasNewActivity {
+						meta = fmt.Sprintf("needs-info (+%d)", it.CommentsSinceTriage)
+					}
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\n",
+						it.ID, it.Status, meta, it.System, it.Title)
+				}
+				for _, it := range rep.ReadyForAgent {
+					meta := "ready-for-agent"
+					if it.TransitiveUnblocks > 0 {
+						meta = fmt.Sprintf("ready-for-agent (unblocks %d)", it.TransitiveUnblocks)
+					}
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\n",
+						it.ID, it.Status, meta, it.System, it.Title)
+				}
+				for _, it := range rep.ReadyForHuman {
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\tready-for-human\t%s\t%s\n",
+						it.ID, it.Status, it.System, it.Title)
+				}
+				return nil
 			}
 
 			if brief {
@@ -100,6 +144,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().BoolVar(&brief, "brief", false, "print a compact summary for small models")
 	cmd.Flags().BoolVar(&next, "next", false, "return the single highest-leverage next Frontier item")
+	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
 }

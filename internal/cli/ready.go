@@ -45,10 +45,15 @@ func newReadyCommand(opts Options) *cobra.Command {
 		Use:   "ready",
 		Short: "Show the actionable Frontier of unblocked, unassigned issues",
 		Args:  cobra.NoArgs,
-		RunE: func(_ *cobra.Command, _ []string) error {
+		RunE: func(cmd *cobra.Command, _ []string) error {
 			_, g, err := loadIssueGraph(opts)
 			if err != nil {
 				return failErr(opts, 1, err)
+			}
+
+			effectiveLimit := limit
+			if tsv && !cmd.Flags().Changed("limit") {
+				effectiveLimit = 0
 			}
 
 			items, total := g.Frontier(graph.FrontierFilter{
@@ -56,7 +61,7 @@ func newReadyCommand(opts Options) *cobra.Command {
 				System:    system,
 				Label:     label,
 				AllTriage: allTriage,
-				Limit:     limit,
+				Limit:     effectiveLimit,
 			})
 
 			if jsonOut {
@@ -108,7 +113,7 @@ func newReadyCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&system, "system", "", "filter by declared system")
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")
 	cmd.Flags().BoolVar(&allTriage, "all-triage", false, "include all open unblocked unassigned issues regardless of triage state")
-	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of items to return")
+	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of items to return (0 for unlimited; --tsv defaults to unlimited)")
 	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd

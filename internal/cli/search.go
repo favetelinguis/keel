@@ -37,13 +37,18 @@ func newSearchCommand(opts Options) *cobra.Command {
 			}
 			defer func() { _ = idx.Close() }()
 
+			effectiveLimit := limit
+			if tsv && !cmd.Flags().Changed("limit") {
+				effectiveLimit = 0
+			}
+
 			results, total, err := idx.Search(args[0], index.ListFilter{
 				Type:   entityType,
 				System: system,
 				Status: status,
 				Triage: triage,
 				Label:  label,
-				Limit:  limit,
+				Limit:  effectiveLimit,
 			})
 			if err != nil {
 				return failErr(opts, 1, err)
@@ -60,8 +65,15 @@ func newSearchCommand(opts Options) *cobra.Command {
 
 			if tsv {
 				for _, r := range results {
+					meta := r.Meta
+					if r.MatchedAvoid != "" {
+						if meta != "" {
+							meta += ", "
+						}
+						meta += "avoid=" + r.MatchedAvoid
+					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\n",
-						r.ID, r.Type, r.Status, r.Meta, r.System, r.Title)
+						r.ID, r.Type, r.Status, meta, r.System, r.Title)
 				}
 				return nil
 			}
@@ -92,8 +104,8 @@ func newSearchCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", "", "filter by status (open, in_progress, closed)")
 	cmd.Flags().StringVar(&triage, "triage", "", "filter by triage state")
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")
-	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of results to return")
-	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV")
+	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of results to return (0 for unlimited; --tsv defaults to unlimited)")
+	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
 }
