@@ -17,6 +17,7 @@ import (
 
 func newUpdateCommand(opts Options) *cobra.Command {
 	var (
+		// Issue flags
 		status         string
 		triage         string
 		claim          bool
@@ -30,11 +31,21 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		discoveredFrom string
 		duplicates     string
 		causedBy       string
+
+		// ADR flags
+		title        string
+		decision     string
+		system       string
+		options      []string
+		consequences []string
+		supersedes   []string
+		sources      []string
+		accept       bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "update <id>",
-		Short: "Mutate an Issue with flat flags",
+		Short: "Mutate an Issue or update/accept a draft ADR",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -45,105 +56,179 @@ func newUpdateCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			pol, err := st.LoadPolicy()
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
 			idx, err := index.Open(st)
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
 			defer func() { _ = idx.Close() }()
 
-			row, err := idx.Resolve(args[0])
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
-			if row.Type != string(model.TypeIssue) {
-				return failErr(opts, 1, fmt.Errorf("update currently supports issues only (got %s %s)", row.Type, row.ID))
-			}
-
-			iss, err := st.LoadIssue(row.ID)
+			row, err := idx.Resolve(strings.TrimSpace(args[0]))
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
 
 			now := opts.Clock().UTC().Truncate(time.Second)
 
-			if claim {
-				if strings.TrimSpace(actor) == "" {
-					return failErr(opts, 2, errors.New("--claim requires --actor <name>"))
-				}
-				iss.Status = "in_progress"
-				iss.Assignee = strings.TrimSpace(actor)
-			}
-			if cmd.Flags().Changed("status") {
-				iss.Status = strings.TrimSpace(status)
-			}
-			if cmd.Flags().Changed("triage") {
-				iss.Triage = strings.TrimSpace(triage)
-			}
-			for _, lbl := range cleanStrings(addLabels) {
-				if !slices.Contains(iss.Labels, lbl) {
-					iss.Labels = append(iss.Labels, lbl)
-				}
-			}
-			for _, lbl := range cleanStrings(rmLabels) {
-				iss.Labels = slices.DeleteFunc(iss.Labels, func(s string) bool { return s == lbl })
-			}
-			if cmd.Flags().Changed("parent") {
-				iss.Parent = strings.TrimSpace(parent)
-			}
-			for _, b := range cleanStrings(blockBy) {
-				if !slices.Contains(iss.BlockedBy, b) {
-					iss.BlockedBy = append(iss.BlockedBy, b)
-				}
-			}
-
-			if err := setWriteOnce(&iss.DiscoveredFrom, discoveredFrom, "discovered_from"); err != nil {
-				return failErr(opts, 1, err)
-			}
-			if err := setWriteOnce(&iss.Duplicates, duplicates, "duplicates"); err != nil {
-				return failErr(opts, 1, err)
-			}
-			if err := setWriteOnce(&iss.CausedBy, causedBy, "caused_by"); err != nil {
-				return failErr(opts, 1, err)
-			}
-
-			if len(checkAC) > 0 {
-				if err := applyCheckAC(&iss, checkAC); err != nil {
+			switch row.Type {
+			case string(model.TypeIssue):
+				pol, err := st.LoadPolicy()
+				if err != nil {
 					return failErr(opts, 1, err)
 				}
-			}
-
-			if cmd.Flags().Changed("comment") {
-				body := strings.TrimSpace(comment)
-				if body == "" {
-					return failErr(opts, 1, errors.New("comment text cannot be empty"))
+				iss, err := st.LoadIssue(row.ID)
+				if err != nil {
+					return failErr(opts, 1, err)
 				}
-				iss.Comments = append(iss.Comments, model.Comment{
-					Author:    strings.TrimSpace(actor),
-					Body:      body,
-					CreatedAt: now,
-				})
-			}
 
-			iss.UpdatedAt = now
-			if err := iss.Validate(cfg, pol); err != nil {
-				return failErr(opts, 1, err)
-			}
+				if claim {
+					if strings.TrimSpace(actor) == "" {
+						return failErr(opts, 2, errors.New("--claim requires --actor <name>"))
+					}
+					iss.Status = "in_progress"
+					iss.Assignee = strings.TrimSpace(actor)
+				}
+				if cmd.Flags().Changed("status") {
+					iss.Status = strings.TrimSpace(status)
+				}
+				if cmd.Flags().Changed("triage") {
+					iss.Triage = strings.TrimSpace(triage)
+				}
+				for _, lbl := range cleanStrings(addLabels) {
+					if !slices.Contains(iss.Labels, lbl) {
+						iss.Labels = append(iss.Labels, lbl)
+					}
+				}
+				for _, lbl := range cleanStrings(rmLabels) {
+					iss.Labels = slices.DeleteFunc(iss.Labels, func(s string) bool { return s == lbl })
+				}
+				if cmd.Flags().Changed("parent") {
+					iss.Parent = strings.TrimSpace(parent)
+				}
+				for _, b := range cleanStrings(blockBy) {
+					if !slices.Contains(iss.BlockedBy, b) {
+						iss.BlockedBy = append(iss.BlockedBy, b)
+					}
+				}
 
-			path, err := st.SaveIssue(iss)
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
+				if err := setWriteOnce(&iss.DiscoveredFrom, discoveredFrom, "discovered_from"); err != nil {
+					return failErr(opts, 1, err)
+				}
+				if err := setWriteOnce(&iss.Duplicates, duplicates, "duplicates"); err != nil {
+					return failErr(opts, 1, err)
+				}
+				if err := setWriteOnce(&iss.CausedBy, causedBy, "caused_by"); err != nil {
+					return failErr(opts, 1, err)
+				}
 
-			_, _ = fmt.Fprintf(opts.Stdout, "Updated issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-				iss.ID, iss.Title, st.RelPath(path), iss.ID)
-			return nil
+				if len(checkAC) > 0 {
+					if err := applyCheckAC(&iss, checkAC); err != nil {
+						return failErr(opts, 1, err)
+					}
+				}
+
+				if cmd.Flags().Changed("comment") {
+					body := strings.TrimSpace(comment)
+					if body == "" {
+						return failErr(opts, 1, errors.New("comment text cannot be empty"))
+					}
+					iss.Comments = append(iss.Comments, model.Comment{
+						Author:    strings.TrimSpace(actor),
+						Body:      body,
+						CreatedAt: now,
+					})
+				}
+
+				iss.UpdatedAt = now
+				if err := iss.Validate(cfg, pol); err != nil {
+					return failErr(opts, 1, err)
+				}
+
+				path, err := st.SaveIssue(iss)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+
+				_, _ = fmt.Fprintf(opts.Stdout, "Updated issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					iss.ID, iss.Title, st.RelPath(path), iss.ID)
+				return nil
+
+			case string(model.TypeADR):
+				adr, err := st.LoadADR(row.ID)
+				if err != nil {
+					return failErr(opts, 1, fmt.Errorf("load adr %s: %w", row.ID, err))
+				}
+				if adr.Status == model.ADRStatusAccepted {
+					return failErr(opts, 1, &store.AcceptedADRImmutableError{ID: adr.ID})
+				}
+
+				if cmd.Flags().Changed("title") {
+					adr.Title = strings.TrimSpace(title)
+				}
+				if cmd.Flags().Changed("decision") {
+					adr.Decision = strings.TrimSpace(decision)
+				}
+				if cmd.Flags().Changed("system") {
+					adr.System = strings.TrimSpace(system)
+				}
+				if cmd.Flags().Changed("option") {
+					parsedOpts, err := parseADROptions(options)
+					if err != nil {
+						return failErr(opts, 2, err)
+					}
+					adr.Options = parsedOpts
+				}
+				if cmd.Flags().Changed("consequence") {
+					adr.Consequences = cleanStrings(consequences)
+				}
+				if cmd.Flags().Changed("supersedes") {
+					adr.Supersedes = cleanStrings(supersedes)
+				}
+				if cmd.Flags().Changed("source") {
+					parsedSources, err := parseSources(sources)
+					if err != nil {
+						return failErr(opts, 2, err)
+					}
+					adr.Sources = parsedSources
+				}
+
+				adr.UpdatedAt = now
+
+				if accept {
+					adr.Status = model.ADRStatusAccepted
+					acc := now
+					adr.AcceptedAt = &acc
+					seal, err := adr.ComputeSeal()
+					if err != nil {
+						return failErr(opts, 1, err)
+					}
+					adr.Seal = seal
+				}
+
+				if err := adr.Validate(cfg); err != nil {
+					return failErr(opts, 1, err)
+				}
+
+				path, err := st.SaveADR(adr)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+
+				if accept {
+					_, _ = fmt.Fprintf(opts.Stdout, "Accepted and sealed adr %s (%s) at %s\nSeal: %s\nNEXT: run `keel show %s` to inspect.\n",
+						adr.ID, adr.Title, st.RelPath(path), adr.Seal, adr.ID)
+					return nil
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Updated adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` to seal.\n",
+					adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
+				return nil
+
+			default:
+				return failErr(opts, 1, fmt.Errorf("update currently supports issues and ADRs only (got %s %s)", row.Type, row.ID))
+			}
 		},
 	}
 
+	// Issue flags
 	cmd.Flags().StringVar(&status, "status", "", "set status (open, in_progress, closed)")
 	cmd.Flags().StringVar(&triage, "triage", "", "set triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&claim, "claim", false, "claim issue (sets status: in_progress and assignee; requires --actor)")
@@ -157,6 +242,16 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&discoveredFrom, "discovered-from", "", "set write-once discovered_from issue ID")
 	cmd.Flags().StringVar(&duplicates, "duplicates", "", "set write-once duplicates issue ID")
 	cmd.Flags().StringVar(&causedBy, "caused-by", "", "set write-once caused_by issue ID")
+
+	// ADR flags
+	cmd.Flags().StringVar(&title, "title", "", "updated ADR title")
+	cmd.Flags().StringVarP(&decision, "decision", "d", "", "updated ADR decision (<=1200 chars)")
+	cmd.Flags().StringVar(&system, "system", "", "updated declared system")
+	cmd.Flags().StringArrayVar(&options, "option", nil, "replace considered options ('name:rationale', repeatable)")
+	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "replace consequences (repeatable)")
+	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "replace superseded ADR ID(s)")
+	cmd.Flags().StringArrayVar(&sources, "source", nil, "replace inline sources ('url' or 'url|note', repeatable)")
+	cmd.Flags().BoolVar(&accept, "accept", false, "validate, transition draft ADR to accepted, and embed SHA-256 seal")
 	return cmd
 }
 

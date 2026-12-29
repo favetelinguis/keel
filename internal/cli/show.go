@@ -44,7 +44,22 @@ func newShowCommand(opts Options) *cobra.Command {
 				return nil
 			}
 
-			if row.Type == string(model.TypeTerm) {
+			useColor := colorMode == "always"
+			bold := func(s string) string {
+				if !useColor {
+					return s
+				}
+				return "\x1b[1m" + s + "\x1b[0m"
+			}
+			cyan := func(s string) string {
+				if !useColor {
+					return s
+				}
+				return "\x1b[36m" + s + "\x1b[0m"
+			}
+
+			switch row.Type {
+			case string(model.TypeTerm):
 				term, err := st.LoadTerm(row.ID)
 				if err != nil {
 					return failErr(opts, 1, err)
@@ -53,19 +68,6 @@ func newShowCommand(opts Options) *cobra.Command {
 					enc := json.NewEncoder(opts.Stdout)
 					enc.SetIndent("", "  ")
 					return enc.Encode(term)
-				}
-				useColor := colorMode == "always"
-				bold := func(s string) string {
-					if !useColor {
-						return s
-					}
-					return "\x1b[1m" + s + "\x1b[0m"
-				}
-				cyan := func(s string) string {
-					if !useColor {
-						return s
-					}
-					return "\x1b[36m" + s + "\x1b[0m"
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(term.ID), bold(term.Name))
 				if term.System != "" {
@@ -78,9 +80,8 @@ func newShowCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprintf(opts.Stdout, "Path:       %s\n", row.YAMLPath)
 				_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel list --type term` to browse terms or `keel search <query>` to search.\n")
 				return nil
-			}
 
-			if row.Type == string(model.TypeIssue) {
+			case string(model.TypeIssue):
 				iss, err := st.LoadIssue(row.ID)
 				if err != nil {
 					return failErr(opts, 1, err)
@@ -89,19 +90,6 @@ func newShowCommand(opts Options) *cobra.Command {
 					enc := json.NewEncoder(opts.Stdout)
 					enc.SetIndent("", "  ")
 					return enc.Encode(iss)
-				}
-				useColor := colorMode == "always"
-				bold := func(s string) string {
-					if !useColor {
-						return s
-					}
-					return "\x1b[1m" + s + "\x1b[0m"
-				}
-				cyan := func(s string) string {
-					if !useColor {
-						return s
-					}
-					return "\x1b[36m" + s + "\x1b[0m"
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(iss.ID), bold(iss.Title))
 				_, _ = fmt.Fprintf(opts.Stdout, "Kind:       %s\n", iss.Kind)
@@ -162,9 +150,85 @@ func newShowCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprintf(opts.Stdout, "Path:       %s\n", row.YAMLPath)
 				_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel update %s` to mutate or `keel close %s --reason \"...\"` to close.\n", iss.ID, iss.ID)
 				return nil
-			}
 
-			return failErr(opts, 1, fmt.Errorf("unsupported entity type %q", row.Type))
+			case string(model.TypeADR):
+				adr, err := st.LoadADR(row.ID)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				effectiveStatus := string(adr.Status)
+				if len(row.SupersededBy) > 0 {
+					effectiveStatus = "superseded"
+				}
+				if jsonOut {
+					type adrShowView struct {
+						model.ADR
+						EffectiveStatus string   `json:"effective_status"`
+						SupersededBy    []string `json:"superseded_by,omitempty"`
+					}
+					enc := json.NewEncoder(opts.Stdout)
+					enc.SetIndent("", "  ")
+					return enc.Encode(adrShowView{
+						ADR:             adr,
+						EffectiveStatus: effectiveStatus,
+						SupersededBy:    row.SupersededBy,
+					})
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(adr.ID), bold(adr.Title))
+				statusLine := string(adr.Status)
+				if len(row.SupersededBy) > 0 {
+					statusLine = fmt.Sprintf("%s (superseded by %s)", adr.Status, strings.Join(row.SupersededBy, ", "))
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Status:       %s\n", statusLine)
+				if adr.System != "" {
+					_, _ = fmt.Fprintf(opts.Stdout, "System:       %s\n", adr.System)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Decision:     %s\n", adr.Decision)
+				if len(adr.Options) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Options:\n")
+					for _, opt := range adr.Options {
+						_, _ = fmt.Fprintf(opts.Stdout, "  - %s: %s\n", opt.Name, opt.Rationale)
+					}
+				}
+				if len(adr.Consequences) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Consequences:\n")
+					for _, c := range adr.Consequences {
+						_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", c)
+					}
+				}
+				if len(adr.Supersedes) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Supersedes:   %s\n", strings.Join(adr.Supersedes, ", "))
+				}
+				if len(row.SupersededBy) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "SupersededBy: %s\n", strings.Join(row.SupersededBy, ", "))
+				}
+				if len(adr.Sources) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Sources:\n")
+					for _, s := range adr.Sources {
+						if s.Note != "" {
+							_, _ = fmt.Fprintf(opts.Stdout, "  - %s (%s)\n", s.URL, s.Note)
+						} else {
+							_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", s.URL)
+						}
+					}
+				}
+				if adr.AcceptedAt != nil && !adr.AcceptedAt.IsZero() {
+					_, _ = fmt.Fprintf(opts.Stdout, "AcceptedAt:   %s\n", adr.AcceptedAt.UTC().Format("2006-01-02T15:04:05Z"))
+				}
+				if adr.Seal != "" {
+					_, _ = fmt.Fprintf(opts.Stdout, "Seal:         %s\n", adr.Seal)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Path:         %s\n", row.YAMLPath)
+				if adr.Status == model.ADRStatusDraft {
+					_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel update %s --accept` when ready to seal this ADR.\n", adr.ID)
+				} else {
+					_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel list --type adr` to browse ADRs or `keel new adr --supersedes %s` to supersede.\n", adr.ID)
+				}
+				return nil
+
+			default:
+				return failErr(opts, 1, fmt.Errorf("unsupported entity type %q", row.Type))
+			}
 		},
 	}
 

@@ -14,7 +14,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS entity_labels (
 	PRIMARY KEY (entity_id, label)
 );
 
+CREATE TABLE IF NOT EXISTS adr_supersedes (
+	adr_id TEXT NOT NULL,
+	supersedes_id TEXT NOT NULL,
+	PRIMARY KEY (adr_id, supersedes_id)
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 	id UNINDEXED,
 	type UNINDEXED,
@@ -57,20 +63,21 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 
 // EntityRow is a projected summary of an indexed entity.
 type EntityRow struct {
-	ID        string   `json:"id"`
-	Type      string   `json:"type"`
-	Status    string   `json:"status,omitempty"`
-	Triage    string   `json:"triage,omitempty"`
-	Meta      string   `json:"meta,omitempty"`
-	System    string   `json:"system,omitempty"`
-	Parent    string   `json:"parent,omitempty"`
-	Labels    []string `json:"labels,omitempty"`
-	Title     string   `json:"title"`
-	Body      string   `json:"body,omitempty"`
-	Avoid     string   `json:"avoid,omitempty"`
-	YAMLPath  string   `json:"yaml_path"`
-	CreatedAt string   `json:"created_at"`
-	UpdatedAt string   `json:"updated_at"`
+	ID           string   `json:"id"`
+	Type         string   `json:"type"`
+	Status       string   `json:"status,omitempty"`
+	Triage       string   `json:"triage,omitempty"`
+	Meta         string   `json:"meta,omitempty"`
+	System       string   `json:"system,omitempty"`
+	Parent       string   `json:"parent,omitempty"`
+	Labels       []string `json:"labels,omitempty"`
+	Title        string   `json:"title"`
+	Body         string   `json:"body,omitempty"`
+	Avoid        string   `json:"avoid,omitempty"`
+	YAMLPath     string   `json:"yaml_path"`
+	CreatedAt    string   `json:"created_at"`
+	UpdatedAt    string   `json:"updated_at"`
+	SupersededBy []string `json:"superseded_by,omitempty"`
 }
 
 // ListFilter filters list and search queries.
@@ -256,7 +263,7 @@ func (idx *Index) Sync() error {
 			continue
 		}
 
-		row, err := parseEntityRow(f)
+		row, supersedes, err := parseEntityRow(f)
 		if err != nil {
 			return err
 		}
@@ -278,6 +285,15 @@ func (idx *Index) Sync() error {
 		}
 		for _, lbl := range row.Labels {
 			if _, err := tx.Exec("INSERT OR IGNORE INTO entity_labels (entity_id, label) VALUES (?, ?)", row.ID, lbl); err != nil {
+				return err
+			}
+		}
+
+		if _, err := tx.Exec("DELETE FROM adr_supersedes WHERE adr_id = ?", row.ID); err != nil {
+			return err
+		}
+		for _, supID := range supersedes {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO adr_supersedes (adr_id, supersedes_id) VALUES (?, ?)", row.ID, supID); err != nil {
 				return err
 			}
 		}
@@ -310,6 +326,9 @@ func (idx *Index) Sync() error {
 		if _, err := tx.Exec("DELETE FROM entity_labels WHERE entity_id = ?", prev.entityID); err != nil {
 			return err
 		}
+		if _, err := tx.Exec("DELETE FROM adr_supersedes WHERE adr_id = ?", prev.entityID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", prev.entityID); err != nil {
 			return err
 		}
@@ -321,12 +340,12 @@ func (idx *Index) Sync() error {
 	return tx.Commit()
 }
 
-func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
+func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 	switch f.Type {
 	case model.TypeTerm:
 		t, err := store.LoadTermFile(f.Path)
 		if err != nil {
-			return EntityRow{}, err
+			return EntityRow{}, nil, err
 		}
 		return EntityRow{
 			ID:        t.ID,
@@ -340,11 +359,11 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
 			YAMLPath:  f.RelPath,
 			CreatedAt: t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: t.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil
+		}, nil, nil
 	case model.TypeIssue:
 		iss, err := store.LoadIssueFile(f.Path)
 		if err != nil {
-			return EntityRow{}, err
+			return EntityRow{}, nil, err
 		}
 		var bodyParts []string
 		if iss.Description != "" {
@@ -377,10 +396,68 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
 			YAMLPath:  f.RelPath,
 			CreatedAt: iss.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: iss.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil
+		}, nil, nil
+	case model.TypeADR:
+		a, err := store.LoadADRFile(f.Path)
+		if err != nil {
+			return EntityRow{}, nil, err
+		}
+		var bodyParts []string
+		bodyParts = append(bodyParts, a.Decision)
+		for _, opt := range a.Options {
+			bodyParts = append(bodyParts, opt.Name+": "+opt.Rationale)
+		}
+		bodyParts = append(bodyParts, a.Consequences...)
+		return EntityRow{
+			ID:        a.ID,
+			Type:      string(model.TypeADR),
+			Status:    string(a.Status),
+			Meta:      "",
+			System:    a.System,
+			Title:     a.Title,
+			Body:      strings.Join(bodyParts, "\n"),
+			Avoid:     "",
+			YAMLPath:  f.RelPath,
+			CreatedAt: a.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt: a.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		}, a.Supersedes, nil
 	default:
-		return EntityRow{}, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
+		return EntityRow{}, nil, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
 	}
+}
+
+// SupersededBy returns the sorted list of ADR IDs that declare supersedes: [adrID].
+func (idx *Index) SupersededBy(adrID string) ([]string, error) {
+	rows, err := idx.db.Query("SELECT adr_id FROM adr_supersedes WHERE supersedes_id = ? ORDER BY adr_id ASC", adrID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (idx *Index) enrichRow(r *EntityRow) error {
+	if r.Type != string(model.TypeADR) {
+		return nil
+	}
+	supBy, err := idx.SupersededBy(r.ID)
+	if err != nil {
+		return err
+	}
+	if len(supBy) > 0 {
+		r.SupersededBy = supBy
+		r.Meta = "superseded_by=" + strings.Join(supBy, ",")
+	}
+	return nil
 }
 
 // List returns entities matching filter up to filter.Limit, along with the total matching count.
@@ -443,7 +520,15 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 		}
 		out = append(out, r)
 	}
-	return out, total, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	for i := range out {
+		if err := idx.enrichRow(&out[i]); err != nil {
+			return nil, 0, err
+		}
+	}
+	return out, total, nil
 }
 
 // OpenChildIssues returns the IDs of non-closed issues whose parent is parentID.
@@ -479,6 +564,9 @@ func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
 		LIMIT 1
 	`, idOrName, idOrName).Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt)
 	if err == nil {
+		if err := idx.enrichRow(&r); err != nil {
+			return EntityRow{}, err
+		}
 		return r, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

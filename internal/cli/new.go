@@ -20,6 +20,7 @@ func newNewCommand(opts Options) *cobra.Command {
 	cmd.AddCommand(
 		newNewTermCommand(opts),
 		newNewIssueCommand(opts),
+		newNewADRCommand(opts),
 	)
 	return cmd
 }
@@ -226,6 +227,152 @@ func newNewTermCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Term YAML document to stdout without writing")
 	return cmd
+}
+
+func newNewADRCommand(opts Options) *cobra.Command {
+	var (
+		decision     string
+		system       string
+		options      []string
+		consequences []string
+		supersedes   []string
+		sources      []string
+		template     bool
+	)
+
+	cmd := &cobra.Command{
+		Use:   "adr [title]",
+		Short: "Create a new draft Architectural Decision Record (ADR)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			now := opts.Clock().UTC().Truncate(time.Second)
+
+			if template {
+				id, err := model.GenerateID(model.TypeADR, now, opts.Rand)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				sample := model.ADR{
+					ID:       id,
+					Type:     string(model.TypeADR),
+					Title:    "Example Architectural Decision",
+					Status:   model.ADRStatusDraft,
+					System:   system,
+					Decision: "Concise decision rationale (<=1200 chars).",
+					Options: []model.ADROption{
+						{Name: "Alternative A", Rationale: "Why this option was rejected or chosen."},
+					},
+					Consequences: []string{"Key trade-off or operational consequence."},
+					Supersedes:   []string{},
+					Sources: []model.Source{
+						{URL: "https://example.com/reference", Note: "Supporting reference"},
+					},
+					CreatedAt: now,
+					UpdatedAt: now,
+				}
+				data, err := model.MarshalCanonicalYAML(sample)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = opts.Stdout.Write(data)
+				return nil
+			}
+
+			if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+				return failErr(opts, 2, errors.New("adr title is required (or pass --template)"))
+			}
+
+			parsedOpts, err := parseADROptions(options)
+			if err != nil {
+				return failErr(opts, 2, err)
+			}
+			parsedSources, err := parseSources(sources)
+			if err != nil {
+				return failErr(opts, 2, err)
+			}
+
+			st, err := store.Open(opts.WorkDir)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			cfg, err := st.LoadConfig()
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			id, err := model.GenerateID(model.TypeADR, now, opts.Rand)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			adr := model.ADR{
+				ID:           id,
+				Type:         string(model.TypeADR),
+				Title:        strings.TrimSpace(args[0]),
+				Status:       model.ADRStatusDraft,
+				System:       strings.TrimSpace(system),
+				Decision:     strings.TrimSpace(decision),
+				Options:      parsedOpts,
+				Consequences: cleanStrings(consequences),
+				Supersedes:   cleanStrings(supersedes),
+				Sources:      parsedSources,
+				CreatedAt:    now,
+				UpdatedAt:    now,
+			}
+			if err := adr.Validate(cfg); err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			path, err := st.SaveADR(adr)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			_, _ = fmt.Fprintf(opts.Stdout, "Created adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
+				adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVarP(&decision, "decision", "d", "", "concise decision rationale (<=1200 chars)")
+	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringArrayVar(&options, "option", nil, "considered option in 'name:rationale' format (repeatable)")
+	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "consequence of the decision (repeatable)")
+	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "superseded ADR ID(s) (repeatable or comma-separated)")
+	cmd.Flags().StringArrayVar(&sources, "source", nil, "inline source in 'url' or 'url|note' format (repeatable)")
+	cmd.Flags().BoolVar(&template, "template", false, "print a starter ADR YAML document to stdout without writing")
+	return cmd
+}
+
+func parseADROptions(raw []string) ([]model.ADROption, error) {
+	var out []model.ADROption
+	for _, item := range raw {
+		name, rationale, ok := strings.Cut(item, ":")
+		if !ok || strings.TrimSpace(name) == "" || strings.TrimSpace(rationale) == "" {
+			return nil, fmt.Errorf("invalid --option %q: expected 'name:rationale'", item)
+		}
+		out = append(out, model.ADROption{
+			Name:      strings.TrimSpace(name),
+			Rationale: strings.TrimSpace(rationale),
+		})
+	}
+	return out, nil
+}
+
+func parseSources(raw []string) ([]model.Source, error) {
+	var out []model.Source
+	for _, item := range raw {
+		url, note, _ := strings.Cut(item, "|")
+		url = strings.TrimSpace(url)
+		if url == "" {
+			return nil, fmt.Errorf("invalid --source %q: URL is required", item)
+		}
+		out = append(out, model.Source{
+			URL:  url,
+			Note: strings.TrimSpace(note),
+		})
+	}
+	return out, nil
 }
 
 func failErr(opts Options, code int, err error) error {
