@@ -18,6 +18,15 @@ import (
 // ErrNotInitialized is returned when .keel/ does not exist in the repository.
 var ErrNotInitialized = errors.New(".keel store not initialized (run `keel init`)")
 
+// AcceptedADRImmutableError is returned when a caller attempts to overwrite an accepted ADR.
+type AcceptedADRImmutableError struct {
+	ID string
+}
+
+func (e *AcceptedADRImmutableError) Error() string {
+	return fmt.Sprintf("cannot modify accepted ADR %s (immutable once sealed); create a new ADR with `supersedes: [%s]` instead", e.ID, e.ID)
+}
+
 // Store manages canonical YAML persistence under .keel/.
 type Store struct {
 	rootDir string
@@ -137,6 +146,50 @@ func LoadTermFile(path string) (model.Term, error) {
 		return model.Term{}, fmt.Errorf("parse term %s: %w", path, err)
 	}
 	return t, nil
+}
+
+// ADRPath returns the canonical YAML file path for an ADR ID.
+func (s *Store) ADRPath(id string) string {
+	return filepath.Join(s.dir, string(model.TypeADR), id+".yaml")
+}
+
+// SaveADR atomically writes an ADR as canonical YAML under .keel/adr/<id>.yaml,
+// refusing any write to an already-accepted ADR.
+func (s *Store) SaveADR(a model.ADR) (string, error) {
+	path := s.ADRPath(a.ID)
+	if existing, err := LoadADRFile(path); err == nil && existing.Status == model.ADRStatusAccepted {
+		return "", &AcceptedADRImmutableError{ID: a.ID}
+	}
+	adrDir := filepath.Join(s.dir, string(model.TypeADR))
+	if err := os.MkdirAll(adrDir, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", adrDir, err)
+	}
+	data, err := model.MarshalCanonicalYAML(a)
+	if err != nil {
+		return "", fmt.Errorf("marshal adr %s: %w", a.ID, err)
+	}
+	if err := writeFileAtomic(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// LoadADR reads and parses an ADR YAML file by ID.
+func (s *Store) LoadADR(id string) (model.ADR, error) {
+	return LoadADRFile(s.ADRPath(id))
+}
+
+// LoadADRFile reads and parses an ADR from an explicit YAML file path.
+func LoadADRFile(path string) (model.ADR, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return model.ADR{}, err
+	}
+	var a model.ADR
+	if err := yaml.Unmarshal(data, &a); err != nil {
+		return model.ADR{}, fmt.Errorf("parse adr %s: %w", path, err)
+	}
+	return a, nil
 }
 
 // EntityFile describes a YAML entity file discovered in the Store.

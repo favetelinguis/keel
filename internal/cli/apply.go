@@ -90,6 +90,49 @@ func newApplyCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprintf(opts.Stdout, "%s term %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
 					action, term.ID, term.Name, st.RelPath(path), term.ID)
 				return nil
+			case model.TypeADR:
+				var adr model.ADR
+				if err := yaml.Unmarshal(data, &adr); err != nil {
+					return failErr(opts, 1, fmt.Errorf("parse adr YAML: %w", err))
+				}
+				if adr.ID == "" {
+					id, err := model.GenerateID(model.TypeADR, now, opts.Rand)
+					if err != nil {
+						return failErr(opts, 1, err)
+					}
+					adr.ID = id
+				}
+				action := "Created"
+				if existing, err := st.LoadADR(adr.ID); err == nil {
+					if existing.Status == model.ADRStatusAccepted {
+						return failErr(opts, 1, &store.AcceptedADRImmutableError{ID: adr.ID})
+					}
+					action = "Updated"
+					if adr.CreatedAt.IsZero() {
+						adr.CreatedAt = existing.CreatedAt
+					}
+				}
+				if adr.Status == "" {
+					adr.Status = model.ADRStatusDraft
+				}
+				if adr.Status == model.ADRStatusAccepted {
+					return failErr(opts, 1, fmt.Errorf("cannot set status: accepted via apply; run `keel update %s --accept` to validate and seal the ADR", adr.ID))
+				}
+				if adr.CreatedAt.IsZero() {
+					adr.CreatedAt = now
+				}
+				adr.UpdatedAt = now
+
+				if err := adr.Validate(cfg); err != nil {
+					return failErr(opts, 1, err)
+				}
+				path, err := st.SaveADR(adr)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
+					action, adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
+				return nil
 			default:
 				return failErr(opts, 1, fmt.Errorf("unsupported or missing entity type %q", header.Type))
 			}

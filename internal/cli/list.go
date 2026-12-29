@@ -70,7 +70,15 @@ func newListCommand(opts Options) *cobra.Command {
 				if sys == "" {
 					sys = "-"
 				}
-				_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-8s %s\n", r.ID, r.Type, sys, r.Title)
+				status := r.Status
+				if len(r.SupersededBy) > 0 {
+					status = status + " (superseded)"
+				}
+				if status != "" && r.Type != "term" {
+					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-22s %-8s %s\n", r.ID, r.Type, status, sys, r.Title)
+				} else {
+					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-8s %s\n", r.ID, r.Type, sys, r.Title)
+				}
 			}
 			if total > len(rows) {
 				_, _ = fmt.Fprintf(opts.Stdout, "(showing %d of %d; pass --limit %d to see all)\n", len(rows), total, total)
