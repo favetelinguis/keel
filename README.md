@@ -23,12 +23,12 @@ Keel solves all four with one static binary, zero sync commands, and mechanical 
 
 Keel is intentionally scoped to **four typed entities** (`issue`, `term`, `adr`, `req`) rather than becoming a sprawling wiki:
 
-| Layer | Location | What lives here | How it stays honest |
-|---|---|---|---|
+| Layer                         | Location                                 | What lives here                                                                                                          | How it stays honest                                                                                           |
+| ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | **1. Typed Knowledge & Work** | `.keel/` (`issue`, `term`, `adr`, `req`) | Priority-free issues, canonical domain terms (`avoid[]` synonyms), immutable sealed ADRs, and code-anchored requirements | `keel check` verifies SHA-256 ADR seals, Git base-ref immutability, file/symbol anchors, and glossary hygiene |
-| **2. Procedural Workflows** | `.agents/skills/` | Runbooks, engineering workflows, and tool recipes (installed via `keel install`) | Embedded in the `keel` binary and updated idempotently |
-| **3. Mechanical Rules** | Linters & CI (`golangci-lint`, tests) | Formatting, import boundaries, type safety, and style rules | Enforced automatically on every build and commit |
-| **4. Human Orientation** | Root `README.md` + `AGENTS.md` | Project overview, quickstart, and a marker-fenced `keel` steering block | Zero internal Markdown docs (`docs/`, `GLOSSARY.md`, `.out-of-scope/`) |
+| **2. Procedural Workflows**   | `.agents/skills/`                        | Runbooks, engineering workflows, and tool recipes (installed via `keel install`)                                         | Embedded in the `keel` binary and updated idempotently                                                        |
+| **3. Mechanical Rules**       | Linters & CI (`golangci-lint`, tests)    | Formatting, import boundaries, type safety, and style rules                                                              | Enforced automatically on every build and commit                                                              |
+| **4. Human Orientation**      | Root `README.md` + `AGENTS.md`           | Project overview, quickstart, and a marker-fenced `keel` steering block                                                  | Zero internal Markdown docs (`docs/`, `GLOSSARY.md`, `.out-of-scope/`)                                        |
 
 ---
 
@@ -90,12 +90,14 @@ keel check
 ## CLI Overview
 
 ### Setup & Verification
+
 - `keel init [--install]` — Initialize `.keel/` in the current repository.
 - `keel install [--global] [--force] [--no-agents-md]` — Install embedded skills and maintain the `<!-- keel:begin -->` ... `<!-- keel:end -->` block in `AGENTS.md`.
 - `keel check [--base <ref>] [--json]` — Verify YAML schema, Layer 1 SHA-256 ADR seals, Layer 2 Git base-ref ADR immutability, Requirement file/Go-symbol anchors, and glossary/policy rules.
 - `keel affected [--base <ref>]` — List active Requirements affected by current Git diff changes.
 
 ### Knowledge & Context Packets
+
 - `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
 - `keel context --issue <id>` / `--system <name>` / `--diff` — Assemble a Context Packet for an issue, subsystem, or Git diff.
 - `keel search <query>` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
@@ -103,6 +105,7 @@ keel check
 - `keel list [--type issue|term|adr|req] [--tsv]` — List records (with `--tsv` for scripting and `fzf`).
 
 ### Work Tracking & Dependency-Graph Triage
+
 - `keel new <issue|term|adr|req>` — Create a new record (supports `--edit` and `--template`).
 - `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) or update/seal a draft ADR (`--accept`).
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
@@ -111,6 +114,7 @@ keel check
 - `keel plan` — Group open work into parallel execution tracks, blocked chains, or epic rollups.
 
 ### Editing
+
 - `keel edit <id>` — Open a record in `$EDITOR` with `visudo`-style validation on save (re-prompts on schema or policy errors).
 - `keel apply <file|->` — Create or update a record from canonical YAML via file or stdin.
 
