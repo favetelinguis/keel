@@ -232,6 +232,46 @@ func LoadADRFile(path string) (model.ADR, error) {
 	return a, nil
 }
 
+// ReqPath returns the canonical YAML file path for a Requirement ID.
+func (s *Store) ReqPath(id string) string {
+	return filepath.Join(s.dir, string(model.TypeReq), id+".yaml")
+}
+
+// SaveReq atomically writes a Requirement as canonical YAML under .keel/req/<id>.yaml.
+func (s *Store) SaveReq(r model.Requirement) (string, error) {
+	reqDir := filepath.Join(s.dir, string(model.TypeReq))
+	if err := os.MkdirAll(reqDir, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", reqDir, err)
+	}
+	data, err := model.MarshalCanonicalYAML(r)
+	if err != nil {
+		return "", fmt.Errorf("marshal req %s: %w", r.ID, err)
+	}
+	path := s.ReqPath(r.ID)
+	if err := writeFileAtomic(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// LoadReq reads and parses a Requirement YAML file by ID.
+func (s *Store) LoadReq(id string) (model.Requirement, error) {
+	return LoadReqFile(s.ReqPath(id))
+}
+
+// LoadReqFile reads and parses a Requirement from an explicit YAML file path.
+func LoadReqFile(path string) (model.Requirement, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return model.Requirement{}, err
+	}
+	var r model.Requirement
+	if err := yaml.Unmarshal(data, &r); err != nil {
+		return model.Requirement{}, fmt.Errorf("parse req %s: %w", path, err)
+	}
+	return r, nil
+}
+
 // EntityFile describes a YAML entity file discovered in the Store.
 type EntityFile struct {
 	Path    string

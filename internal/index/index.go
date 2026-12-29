@@ -421,6 +421,35 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			CreatedAt: a.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: a.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		}, a.Supersedes, nil
+	case model.TypeReq:
+		r, err := store.LoadReqFile(f.Path)
+		if err != nil {
+			return EntityRow{}, nil, err
+		}
+		var bodyParts []string
+		bodyParts = append(bodyParts, r.Summary)
+		bodyParts = append(bodyParts, r.Flow...)
+		bodyParts = append(bodyParts, r.Must...)
+		bodyParts = append(bodyParts, r.Dont...)
+		bodyParts = append(bodyParts, r.Scope...)
+		for _, a := range r.ImplementedBy {
+			bodyParts = append(bodyParts, a.Path, a.Symbol, a.How)
+		}
+		for _, a := range r.VerifiedBy {
+			bodyParts = append(bodyParts, a.Path, a.Symbol, a.How)
+		}
+		return EntityRow{
+			ID:        r.ID,
+			Type:      string(model.TypeReq),
+			Status:    string(r.Status),
+			Meta:      string(r.Level) + "/" + string(r.Verification),
+			System:    r.System,
+			Title:     r.Title,
+			Body:      strings.Join(bodyParts, "\n"),
+			YAMLPath:  f.RelPath,
+			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt: r.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		}, nil, nil
 	default:
 		return EntityRow{}, nil, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
 	}
