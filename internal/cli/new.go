@@ -21,6 +21,7 @@ func newNewCommand(opts Options) *cobra.Command {
 		newNewTermCommand(opts),
 		newNewIssueCommand(opts),
 		newNewADRCommand(opts),
+		newNewReqCommand(opts),
 	)
 	return cmd
 }
@@ -370,6 +371,174 @@ func parseSources(raw []string) ([]model.Source, error) {
 		out = append(out, model.Source{
 			URL:  url,
 			Note: strings.TrimSpace(note),
+		})
+	}
+	return out, nil
+}
+
+func newNewReqCommand(opts Options) *cobra.Command {
+	var (
+		system        string
+		status        string
+		level         string
+		verification  string
+		derivedFrom   []string
+		summary       string
+		flow          []string
+		must          []string
+		dont          []string
+		scope         []string
+		implementedBy []string
+		verifiedBy    []string
+		sources       []string
+		template      bool
+	)
+
+	cmd := &cobra.Command{
+		Use:   "req [title]",
+		Short: "Create a new living Requirement (system flow or invariant)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			now := opts.Clock().UTC().Truncate(time.Second)
+
+			if template {
+				id, err := model.GenerateID(model.TypeReq, now, opts.Rand)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				sampleLevel := model.ReqLevel(level)
+				if sampleLevel == "" {
+					sampleLevel = model.ReqLevelSystem
+				}
+				sampleVerification := model.ReqVerification(verification)
+				if sampleVerification == "" {
+					sampleVerification = model.ReqVerificationAutomated
+				}
+				sample := model.Requirement{
+					ID:           id,
+					Type:         string(model.TypeReq),
+					Title:        "Example requirement title",
+					System:       system,
+					Status:       model.ReqStatusActive,
+					Level:        sampleLevel,
+					Verification: sampleVerification,
+					Summary:      "Concise summary of the system flow or invariant (<=400 chars).",
+					Flow:         []string{"Step 1: Describe the first step in the flow (<=160 chars)"},
+					Must:         []string{"Required behavioral invariant (<=200 chars)"},
+					Dont:         []string{"Prohibited behavior or anti-pattern (<=200 chars)"},
+					Scope:        []string{"internal/**/*.go"},
+					ImplementedBy: []model.CodeAnchor{
+						{Path: "internal/example/example.go", Symbol: "ExampleFunc", How: "Implements the core behavior"},
+					},
+					VerifiedBy: []model.CodeAnchor{
+						{Path: "internal/example/example_test.go", Symbol: "TestExample", How: "Verifies the requirement end-to-end"},
+					},
+					CreatedAt: now,
+					UpdatedAt: now,
+				}
+				data, err := model.MarshalCanonicalYAML(sample)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = opts.Stdout.Write(data)
+				return nil
+			}
+
+			if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
+				return failErr(opts, 2, errors.New("req title is required (or pass --template)"))
+			}
+
+			st, err := store.Open(opts.WorkDir)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			cfg, err := st.LoadConfig()
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			id, err := model.GenerateID(model.TypeReq, now, opts.Rand)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			parsedImpl, err := parseCodeAnchors("--implemented-by", implementedBy)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			parsedVer, err := parseCodeAnchors("--verified-by", verifiedBy)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			parsedSources, err := parseSources(sources)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			req := model.Requirement{
+				ID:            id,
+				Type:          string(model.TypeReq),
+				Title:         strings.TrimSpace(args[0]),
+				System:        strings.TrimSpace(system),
+				Status:        model.ReqStatus(strings.TrimSpace(status)),
+				Level:         model.ReqLevel(strings.TrimSpace(level)),
+				Verification:  model.ReqVerification(strings.TrimSpace(verification)),
+				DerivedFrom:   cleanStrings(derivedFrom),
+				Summary:       strings.TrimSpace(summary),
+				Flow:          cleanStrings(flow),
+				Must:          cleanStrings(must),
+				Dont:          cleanStrings(dont),
+				Scope:         cleanStrings(scope),
+				ImplementedBy: parsedImpl,
+				VerifiedBy:    parsedVer,
+				Sources:       parsedSources,
+				CreatedAt:     now,
+				UpdatedAt:     now,
+			}
+			if err := req.Validate(cfg); err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			path, err := st.SaveReq(req)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			_, _ = fmt.Fprintf(opts.Stdout, "Created req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+				req.ID, req.Title, st.RelPath(path), req.ID)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringVar(&status, "status", string(model.ReqStatusActive), "requirement status (active, deprecated)")
+	cmd.Flags().StringVar(&level, "level", string(model.ReqLevelSystem), "requirement level (system, invariant)")
+	cmd.Flags().StringVar(&verification, "verification", string(model.ReqVerificationAutomated), "verification mode (automated, review)")
+	cmd.Flags().StringSliceVar(&derivedFrom, "derived-from", nil, "parent ADR ID(s) (repeatable or comma-separated)")
+	cmd.Flags().StringVar(&summary, "summary", "", "concise summary (<=400 chars)")
+	cmd.Flags().StringArrayVar(&flow, "flow", nil, "ordered flow step (repeatable, <=12 steps, <=160 chars each)")
+	cmd.Flags().StringArrayVar(&must, "must", nil, "behavioral requirement (repeatable, <=10 items, <=200 chars each)")
+	cmd.Flags().StringArrayVar(&dont, "dont", nil, "prohibited behavior (repeatable, <=10 items, <=200 chars each)")
+	cmd.Flags().StringArrayVar(&scope, "scope", nil, "file/directory glob pattern (repeatable)")
+	cmd.Flags().StringArrayVar(&implementedBy, "implemented-by", nil, "code anchor in 'path[#symbol]|how' format (repeatable)")
+	cmd.Flags().StringArrayVar(&verifiedBy, "verified-by", nil, "verification anchor in 'path[#symbol]|how' format (repeatable)")
+	cmd.Flags().StringArrayVar(&sources, "source", nil, "inline source in 'url' or 'url|note' format (repeatable)")
+	cmd.Flags().BoolVar(&template, "template", false, "print a starter Requirement YAML document to stdout without writing")
+	return cmd
+}
+
+func parseCodeAnchors(flagName string, raw []string) ([]model.CodeAnchor, error) {
+	var out []model.CodeAnchor
+	for _, item := range raw {
+		target, how, ok := strings.Cut(item, "|")
+		if !ok || strings.TrimSpace(target) == "" || strings.TrimSpace(how) == "" {
+			return nil, fmt.Errorf("invalid %s %q: expected 'path[#symbol]|how'", flagName, item)
+		}
+		pathPart, symPart, _ := strings.Cut(target, "#")
+		out = append(out, model.CodeAnchor{
+			Path:   strings.TrimSpace(pathPart),
+			Symbol: strings.TrimSpace(symPart),
+			How:    strings.TrimSpace(how),
 		})
 	}
 	return out, nil

@@ -185,6 +185,49 @@ func newApplyCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprintf(opts.Stdout, "%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
 					action, adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
 				return nil
+			case model.TypeReq:
+				var req model.Requirement
+				if err := yaml.Unmarshal(data, &req); err != nil {
+					return failErr(opts, 1, fmt.Errorf("parse req YAML: %w", err))
+				}
+				if req.ID == "" {
+					id, err := model.GenerateID(model.TypeReq, now, opts.Rand)
+					if err != nil {
+						return failErr(opts, 1, err)
+					}
+					req.ID = id
+				}
+				action := "Created"
+				if existing, err := st.LoadReq(req.ID); err == nil {
+					action = "Updated"
+					if req.CreatedAt.IsZero() {
+						req.CreatedAt = existing.CreatedAt
+					}
+				}
+				if req.Status == "" {
+					req.Status = model.ReqStatusActive
+				}
+				if req.Level == "" {
+					req.Level = model.ReqLevelSystem
+				}
+				if req.Verification == "" {
+					req.Verification = model.ReqVerificationAutomated
+				}
+				if req.CreatedAt.IsZero() {
+					req.CreatedAt = now
+				}
+				req.UpdatedAt = now
+
+				if err := req.Validate(cfg); err != nil {
+					return failErr(opts, 1, err)
+				}
+				path, err := st.SaveReq(req)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%s req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					action, req.ID, req.Title, st.RelPath(path), req.ID)
+				return nil
 			default:
 				return failErr(opts, 1, fmt.Errorf("unsupported or missing entity type %q", header.Type))
 			}

@@ -105,6 +105,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 		newReadyCommand(opts),
 		newTriageCommand(opts),
 		newPlanCommand(opts),
+		newAffectedCommand(opts),
 	)
 
 	return root
