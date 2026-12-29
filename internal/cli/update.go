@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/favetelinguis/keel/internal/graph"
 	"github.com/favetelinguis/keel/internal/index"
 	"github.com/favetelinguis/keel/internal/model"
 	"github.com/favetelinguis/keel/internal/store"
@@ -140,6 +141,13 @@ func newUpdateCommand(opts Options) *cobra.Command {
 
 				iss.UpdatedAt = now
 				if err := iss.Validate(cfg, pol); err != nil {
+					return failErr(opts, 1, err)
+				}
+				allIssues, err := st.LoadAllIssues()
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				if err := graph.CheckCandidate(allIssues, iss, pol); err != nil {
 					return failErr(opts, 1, err)
 				}
 

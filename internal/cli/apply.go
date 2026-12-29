@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"github.com/favetelinguis/keel/internal/graph"
 	"github.com/favetelinguis/keel/internal/model"
 	"github.com/favetelinguis/keel/internal/store"
 )
@@ -125,6 +126,13 @@ func newApplyCommand(opts Options) *cobra.Command {
 				iss.UpdatedAt = now
 
 				if err := iss.Validate(cfg, pol); err != nil {
+					return failErr(opts, 1, err)
+				}
+				allIssues, err := st.LoadAllIssues()
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				if err := graph.CheckCandidate(allIssues, iss, pol); err != nil {
 					return failErr(opts, 1, err)
 				}
 				path, err := st.SaveIssue(iss)

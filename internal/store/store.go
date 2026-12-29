@@ -188,6 +188,30 @@ func LoadIssueFile(path string) (model.Issue, error) {
 	return iss, nil
 }
 
+// LoadAllIssues loads all Issue YAML files from .keel/issue/.
+func (s *Store) LoadAllIssues() ([]model.Issue, error) {
+	dir := filepath.Join(s.dir, string(model.TypeIssue))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("read %s: %w", dir, err)
+	}
+	var issues []model.Issue
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") {
+			continue
+		}
+		iss, err := LoadIssueFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return nil, err
+		}
+		issues = append(issues, iss)
+	}
+	return issues, nil
+}
+
 // ADRPath returns the canonical YAML file path for an ADR ID.
 func (s *Store) ADRPath(id string) string {
 	return filepath.Join(s.dir, string(model.TypeADR), id+".yaml")
