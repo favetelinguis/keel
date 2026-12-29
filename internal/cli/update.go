@@ -1,0 +1,200 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/favetelinguis/keel/internal/index"
+	"github.com/favetelinguis/keel/internal/model"
+	"github.com/favetelinguis/keel/internal/store"
+)
+
+func newUpdateCommand(opts Options) *cobra.Command {
+	var (
+		status         string
+		triage         string
+		claim          bool
+		actor          string
+		checkAC        []string
+		comment        string
+		addLabels      []string
+		rmLabels       []string
+		parent         string
+		blockBy        []string
+		discoveredFrom string
+		duplicates     string
+		causedBy       string
+	)
+
+	cmd := &cobra.Command{
+		Use:   "update <id>",
+		Short: "Mutate an Issue with flat flags",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			st, err := store.Open(opts.WorkDir)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			cfg, err := st.LoadConfig()
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			pol, err := st.LoadPolicy()
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			idx, err := index.Open(st)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			defer func() { _ = idx.Close() }()
+
+			row, err := idx.Resolve(args[0])
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			if row.Type != string(model.TypeIssue) {
+				return failErr(opts, 1, fmt.Errorf("update currently supports issues only (got %s %s)", row.Type, row.ID))
+			}
+
+			iss, err := st.LoadIssue(row.ID)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			now := opts.Clock().UTC().Truncate(time.Second)
+
+			if claim {
+				if strings.TrimSpace(actor) == "" {
+					return failErr(opts, 2, errors.New("--claim requires --actor <name>"))
+				}
+				iss.Status = "in_progress"
+				iss.Assignee = strings.TrimSpace(actor)
+			}
+			if cmd.Flags().Changed("status") {
+				iss.Status = strings.TrimSpace(status)
+			}
+			if cmd.Flags().Changed("triage") {
+				iss.Triage = strings.TrimSpace(triage)
+			}
+			for _, lbl := range cleanStrings(addLabels) {
+				if !slices.Contains(iss.Labels, lbl) {
+					iss.Labels = append(iss.Labels, lbl)
+				}
+			}
+			for _, lbl := range cleanStrings(rmLabels) {
+				iss.Labels = slices.DeleteFunc(iss.Labels, func(s string) bool { return s == lbl })
+			}
+			if cmd.Flags().Changed("parent") {
+				iss.Parent = strings.TrimSpace(parent)
+			}
+			for _, b := range cleanStrings(blockBy) {
+				if !slices.Contains(iss.BlockedBy, b) {
+					iss.BlockedBy = append(iss.BlockedBy, b)
+				}
+			}
+
+			if err := setWriteOnce(&iss.DiscoveredFrom, discoveredFrom, "discovered_from"); err != nil {
+				return failErr(opts, 1, err)
+			}
+			if err := setWriteOnce(&iss.Duplicates, duplicates, "duplicates"); err != nil {
+				return failErr(opts, 1, err)
+			}
+			if err := setWriteOnce(&iss.CausedBy, causedBy, "caused_by"); err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			if len(checkAC) > 0 {
+				if err := applyCheckAC(&iss, checkAC); err != nil {
+					return failErr(opts, 1, err)
+				}
+			}
+
+			if cmd.Flags().Changed("comment") {
+				body := strings.TrimSpace(comment)
+				if body == "" {
+					return failErr(opts, 1, errors.New("comment text cannot be empty"))
+				}
+				iss.Comments = append(iss.Comments, model.Comment{
+					Author:    strings.TrimSpace(actor),
+					Body:      body,
+					CreatedAt: now,
+				})
+			}
+
+			iss.UpdatedAt = now
+			if err := iss.Validate(cfg, pol); err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			path, err := st.SaveIssue(iss)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+
+			_, _ = fmt.Fprintf(opts.Stdout, "Updated issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+				iss.ID, iss.Title, st.RelPath(path), iss.ID)
+			return nil
+		},
+	}
+
+	cmd.Flags().StringVar(&status, "status", "", "set status (open, in_progress, closed)")
+	cmd.Flags().StringVar(&triage, "triage", "", "set triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
+	cmd.Flags().BoolVar(&claim, "claim", false, "claim issue (sets status: in_progress and assignee; requires --actor)")
+	cmd.Flags().StringVar(&actor, "actor", "", "actor name for --claim or --comment")
+	cmd.Flags().StringSliceVar(&checkAC, "check-ac", nil, "mark acceptance criteria done by 1-based index or substring (repeatable or comma-separated)")
+	cmd.Flags().StringVar(&comment, "comment", "", "append a timestamped comment")
+	cmd.Flags().StringSliceVar(&addLabels, "add-label", nil, "add label(s)")
+	cmd.Flags().StringSliceVar(&rmLabels, "rm-label", nil, "remove label(s)")
+	cmd.Flags().StringVar(&parent, "parent", "", "set parent issue ID")
+	cmd.Flags().StringSliceVar(&blockBy, "block-by", nil, "add blocking issue ID(s)")
+	cmd.Flags().StringVar(&discoveredFrom, "discovered-from", "", "set write-once discovered_from issue ID")
+	cmd.Flags().StringVar(&duplicates, "duplicates", "", "set write-once duplicates issue ID")
+	cmd.Flags().StringVar(&causedBy, "caused-by", "", "set write-once caused_by issue ID")
+	return cmd
+}
+
+func setWriteOnce(target *string, incoming, field string) error {
+	val := strings.TrimSpace(incoming)
+	if val == "" {
+		return nil
+	}
+	if *target != "" && *target != val {
+		return fmt.Errorf("%s is write-once (already set to %s; cannot overwrite with %s)", field, *target, val)
+	}
+	*target = val
+	return nil
+}
+
+func applyCheckAC(iss *model.Issue, selectors []string) error {
+	if len(iss.AcceptanceCriteria) == 0 {
+		return errors.New("issue has no acceptance criteria to check")
+	}
+	for _, raw := range cleanStrings(selectors) {
+		if idx, err := strconv.Atoi(raw); err == nil {
+			if idx < 1 || idx > len(iss.AcceptanceCriteria) {
+				return fmt.Errorf("acceptance criterion index %d out of range (1..%d)", idx, len(iss.AcceptanceCriteria))
+			}
+			iss.AcceptanceCriteria[idx-1].Done = true
+			continue
+		}
+		needle := strings.ToLower(raw)
+		matched := false
+		for i := range iss.AcceptanceCriteria {
+			if strings.Contains(strings.ToLower(iss.AcceptanceCriteria[i].Text), needle) {
+				iss.AcceptanceCriteria[i].Done = true
+				matched = true
+			}
+		}
+		if !matched {
+			return fmt.Errorf("no acceptance criterion matches %q", raw)
+		}
+	}
+	return nil
+}

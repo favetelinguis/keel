@@ -14,7 +14,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -28,14 +28,22 @@ CREATE TABLE IF NOT EXISTS entities (
 	id TEXT PRIMARY KEY,
 	type TEXT NOT NULL,
 	status TEXT NOT NULL DEFAULT '',
+	triage TEXT NOT NULL DEFAULT '',
 	meta TEXT NOT NULL DEFAULT '',
 	system TEXT NOT NULL DEFAULT '',
+	parent TEXT NOT NULL DEFAULT '',
 	title TEXT NOT NULL,
 	body TEXT NOT NULL DEFAULT '',
 	avoid TEXT NOT NULL DEFAULT '',
 	yaml_path TEXT NOT NULL,
 	created_at TEXT NOT NULL,
 	updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entity_labels (
+	entity_id TEXT NOT NULL,
+	label TEXT NOT NULL,
+	PRIMARY KEY (entity_id, label)
 );
 
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
@@ -49,23 +57,29 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 
 // EntityRow is a projected summary of an indexed entity.
 type EntityRow struct {
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	Status    string `json:"status,omitempty"`
-	Meta      string `json:"meta,omitempty"`
-	System    string `json:"system,omitempty"`
-	Title     string `json:"title"`
-	Body      string `json:"body,omitempty"`
-	Avoid     string `json:"avoid,omitempty"`
-	YAMLPath  string `json:"yaml_path"`
-	CreatedAt string `json:"created_at"`
-	UpdatedAt string `json:"updated_at"`
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	Status    string   `json:"status,omitempty"`
+	Triage    string   `json:"triage,omitempty"`
+	Meta      string   `json:"meta,omitempty"`
+	System    string   `json:"system,omitempty"`
+	Parent    string   `json:"parent,omitempty"`
+	Labels    []string `json:"labels,omitempty"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body,omitempty"`
+	Avoid     string   `json:"avoid,omitempty"`
+	YAMLPath  string   `json:"yaml_path"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 // ListFilter filters list and search queries.
 type ListFilter struct {
 	Type   string
 	System string
+	Status string
+	Triage string
+	Label  string
 	Limit  int
 }
 
@@ -248,15 +262,24 @@ func (idx *Index) Sync() error {
 		}
 
 		if _, err := tx.Exec(`
-			INSERT INTO entities (id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO entities (id, type, status, triage, meta, system, parent, title, body, avoid, yaml_path, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
-				type=excluded.type, status=excluded.status, meta=excluded.meta,
-				system=excluded.system, title=excluded.title, body=excluded.body,
+				type=excluded.type, status=excluded.status, triage=excluded.triage, meta=excluded.meta,
+				system=excluded.system, parent=excluded.parent, title=excluded.title, body=excluded.body,
 				avoid=excluded.avoid, yaml_path=excluded.yaml_path,
 				created_at=excluded.created_at, updated_at=excluded.updated_at
-		`, row.ID, row.Type, row.Status, row.Meta, row.System, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
+		`, row.ID, row.Type, row.Status, row.Triage, row.Meta, row.System, row.Parent, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
 			return err
+		}
+
+		if _, err := tx.Exec("DELETE FROM entity_labels WHERE entity_id = ?", row.ID); err != nil {
+			return err
+		}
+		for _, lbl := range row.Labels {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO entity_labels (entity_id, label) VALUES (?, ?)", row.ID, lbl); err != nil {
+				return err
+			}
 		}
 
 		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", row.ID); err != nil {
@@ -282,6 +305,9 @@ func (idx *Index) Sync() error {
 			continue
 		}
 		if _, err := tx.Exec("DELETE FROM entities WHERE id = ?", prev.entityID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM entity_labels WHERE entity_id = ?", prev.entityID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", prev.entityID); err != nil {
@@ -315,6 +341,43 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
 			CreatedAt: t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: t.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		}, nil
+	case model.TypeIssue:
+		iss, err := store.LoadIssueFile(f.Path)
+		if err != nil {
+			return EntityRow{}, err
+		}
+		var bodyParts []string
+		if iss.Description != "" {
+			bodyParts = append(bodyParts, iss.Description)
+		}
+		for _, ac := range iss.AcceptanceCriteria {
+			bodyParts = append(bodyParts, ac.Text)
+		}
+		for _, c := range iss.Comments {
+			bodyParts = append(bodyParts, c.Body)
+		}
+		if iss.CloseReason != "" {
+			bodyParts = append(bodyParts, iss.CloseReason)
+		}
+		meta := iss.Triage
+		if meta == "" {
+			meta = iss.Kind
+		}
+		return EntityRow{
+			ID:        iss.ID,
+			Type:      string(model.TypeIssue),
+			Status:    iss.Status,
+			Triage:    iss.Triage,
+			Meta:      meta,
+			System:    iss.System,
+			Parent:    iss.Parent,
+			Labels:    iss.Labels,
+			Title:     iss.Title,
+			Body:      strings.Join(bodyParts, "\n"),
+			YAMLPath:  f.RelPath,
+			CreatedAt: iss.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt: iss.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		}, nil
 	default:
 		return EntityRow{}, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
 	}
@@ -333,6 +396,18 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 		where = append(where, "system = ?")
 		args = append(args, filter.System)
 	}
+	if filter.Status != "" {
+		where = append(where, "status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Triage != "" {
+		where = append(where, "triage = ?")
+		args = append(args, filter.Triage)
+	}
+	if filter.Label != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM entity_labels el WHERE el.entity_id = entities.id AND el.label = ?)")
+		args = append(args, filter.Label)
+	}
 
 	whereClause := ""
 	if len(where) > 0 {
@@ -350,7 +425,7 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 	}
 	queryArgs := append(append([]any{}, args...), limit)
 	rows, err := idx.db.Query(`
-		SELECT id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
+		SELECT id, type, status, triage, meta, system, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities `+whereClause+`
 		ORDER BY created_at ASC, id ASC
 		LIMIT ?
@@ -363,12 +438,35 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 	var out []EntityRow
 	for rows.Next() {
 		var r EntityRow
-		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Triage, &r.Meta, &r.System, &r.Parent, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
 			return nil, 0, err
 		}
 		out = append(out, r)
 	}
 	return out, total, rows.Err()
+}
+
+// OpenChildIssues returns the IDs of non-closed issues whose parent is parentID.
+func (idx *Index) OpenChildIssues(parentID string) ([]string, error) {
+	rows, err := idx.db.Query(`
+		SELECT id FROM entities
+		WHERE type = 'issue' AND parent = ? AND status != 'closed'
+		ORDER BY id ASC
+	`, parentID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 // Resolve looks up an entity by exact ID or (for Terms) case-insensitive canonical name.
@@ -410,6 +508,18 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 	if filter.System != "" {
 		where = append(where, "e.system = ?")
 		args = append(args, filter.System)
+	}
+	if filter.Status != "" {
+		where = append(where, "e.status = ?")
+		args = append(args, filter.Status)
+	}
+	if filter.Triage != "" {
+		where = append(where, "e.triage = ?")
+		args = append(args, filter.Triage)
+	}
+	if filter.Label != "" {
+		where = append(where, "EXISTS (SELECT 1 FROM entity_labels el WHERE el.entity_id = e.id AND el.label = ?)")
+		args = append(args, filter.Label)
 	}
 	whereClause := "WHERE " + strings.Join(where, " AND ")
 
