@@ -9,4 +9,4 @@ Its job:
 
 1. Investigate the question against **primary sources** (official docs, source code, specs, first-party APIs), not secondary write-ups. Follow every claim back to the source that owns it.
 2. Format a concise, cited summary of the findings with an explicit `sources[]` list of primary URLs or file/commit references.
-3. Attach the findings to the target `keel` issue as a comment (`keel update <id> --comment "<findings>"` — or create a new `keel` issue with `keel new --type issue --title "Research: <topic>"` if no target issue exists yet) and report the issue ID back to the user.
+3. Attach the findings to the target `keel` issue as a comment (`keel update <id> --comment "<findings>"` — or create a new `keel` issue with `keel new issue "Research: <topic>"` if no target issue exists yet) and report the issue ID back to the user.

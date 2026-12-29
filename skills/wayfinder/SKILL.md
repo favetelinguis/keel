@@ -46,7 +46,7 @@ The map is an **index**, not a store. It lists the decisions made and points at 
 
 ### Tickets
 
-Each ticket is a `keel` issue (`keel new --type issue --label wayfinder:<type> --parent <map-id>`). Its body is the question, sized to one 100K-token agent session:
+Each ticket is a `keel` issue (`keel new issue "<title>" --label wayfinder:<type> --parent <map-id>`). Its body is the question, sized to one 100K-token agent session:
 
 ```markdown
 ## Question
@@ -56,7 +56,7 @@ Each ticket is a `keel` issue (`keel new --type issue --label wayfinder:<type> -
 
 Each ticket carries a `wayfinder:<type>` label: `research`, `prototype`, `grilling`, or `task`. Never apply implementation triage states like `ready-for-agent` to wayfinder decision tickets.
 
-Use `keel`'s native blocking edges (`--blocked-by <id>`). Query the unblocked **frontier** with `keel ready` and `keel plan`.
+Use `keel`'s native blocking edges (`--block-by <id>`). Query the unblocked **frontier** with `keel ready` and `keel plan`.
 
 ## Ticket Types
 
@@ -79,8 +79,8 @@ Two modes. Never resolve more than one ticket per session (except parallel resea
 
 1. **Name the destination.** Call the Skill tool twice, for "grilling" and "domain-modeling", to pin down the destination.
 2. **Map the frontier.** Grill breadth-first across the space. If no fog surfaces (the whole journey fits in one session), stop and ask the user how they'd like to proceed.
-3. **Create the map**: `keel new --type issue --title "<map title>" --label wayfinder:map`.
-4. **Create specifiable tickets** (`keel new --type issue --label wayfinder:<type> --parent <map-id>`), then wire blocking edges in a second pass (`keel update <id> --blocked-by <blocker-id>`).
+3. **Create the map**: `keel new issue "<map title>" --label wayfinder:map`.
+4. **Create specifiable tickets** (`keel new issue "<ticket title>" --label wayfinder:<type> --parent <map-id>`), then wire blocking edges in a second pass (`keel update <id> --block-by <blocker-id>`).
 5. **Fire research subagents** in parallel for each `wayfinder:research` ticket, attaching cited findings + `sources[]` to each ticket.
 6. Stop: charting is one session's work.
 

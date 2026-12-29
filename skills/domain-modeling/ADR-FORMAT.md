@@ -1,6 +1,6 @@
 # ADR Format (Keel)
 
-ADRs live in `.keel/` as typed `adr` records created via `keel new --type adr`. Never create standalone ADR Markdown files.
+ADRs live in `.keel/` as typed `adr` records created via `keel new adr`. Never create standalone ADR Markdown files.
 
 ## Body structure
 
@@ -25,7 +25,7 @@ Accepted ADRs are cryptographically sealed (`keel update <id> --accept`) and imm
 
 When a decision changes:
 
-1. Create a new ADR recording the new decision (`keel new --type adr --title "<new decision>" --supersedes <old-id>`).
+1. Create a new ADR recording the new decision (`keel new adr "<new decision>" --supersedes <old-id>`).
 2. List the old approach in **Considered Options** ("we did this, and dropped it, because...").
 3. Accept and seal the new ADR (`keel update <new-id> --accept`).
 4. Never edit or delete a previously accepted ADR.

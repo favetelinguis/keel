@@ -489,36 +489,58 @@ func (idx *Index) enrichRow(r *EntityRow) error {
 	return nil
 }
 
-// List returns entities matching filter up to filter.Limit, along with the total matching count.
-func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
-	var where []string
-	var args []any
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanEntitySummaryRow(sc rowScanner) (EntityRow, error) {
+	var r EntityRow
+	err := sc.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt)
+	return r, err
+}
+
+func buildFilterWhere(tableAlias string, filter ListFilter, extraWhere []string, extraArgs []any) (string, []any) {
+	prefix := ""
+	idCol := "entities.id"
+	if tableAlias != "" {
+		prefix = tableAlias + "."
+		idCol = tableAlias + ".id"
+	}
+
+	where := make([]string, 0, len(extraWhere)+5)
+	args := make([]any, 0, len(extraArgs)+5)
+	where = append(where, extraWhere...)
+	args = append(args, extraArgs...)
 
 	if filter.Type != "" {
-		where = append(where, "type = ?")
+		where = append(where, prefix+"type = ?")
 		args = append(args, filter.Type)
 	}
 	if filter.System != "" {
-		where = append(where, "system = ?")
+		where = append(where, prefix+"system = ?")
 		args = append(args, filter.System)
 	}
 	if filter.Status != "" {
-		where = append(where, "status = ?")
+		where = append(where, prefix+"status = ?")
 		args = append(args, filter.Status)
 	}
 	if filter.Triage != "" {
-		where = append(where, "triage = ?")
+		where = append(where, prefix+"triage = ?")
 		args = append(args, filter.Triage)
 	}
 	if filter.Label != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM entity_labels el WHERE el.entity_id = entities.id AND el.label = ?)")
+		where = append(where, "EXISTS (SELECT 1 FROM entity_labels el WHERE el.entity_id = "+idCol+" AND el.label = ?)")
 		args = append(args, filter.Label)
 	}
-
-	whereClause := ""
-	if len(where) > 0 {
-		whereClause = "WHERE " + strings.Join(where, " AND ")
+	if len(where) == 0 {
+		return "", args
 	}
+	return "WHERE " + strings.Join(where, " AND "), args
+}
+
+// List returns entities matching filter up to filter.Limit, along with the total matching count.
+func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
+	whereClause, args := buildFilterWhere("", filter, nil, nil)
 
 	var total int
 	if err := idx.db.QueryRow("SELECT COUNT(*) FROM entities "+whereClause, args...).Scan(&total); err != nil {
@@ -585,13 +607,12 @@ func (idx *Index) OpenChildIssues(parentID string) ([]string, error) {
 
 // Resolve looks up an entity by exact ID or (for Terms) case-insensitive canonical name.
 func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
-	var r EntityRow
-	err := idx.db.QueryRow(`
+	r, err := scanEntitySummaryRow(idx.db.QueryRow(`
 		SELECT id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities
 		WHERE id = ? OR (type = 'term' AND LOWER(title) = LOWER(?))
 		LIMIT 1
-	`, idOrName, idOrName).Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt)
+	`, idOrName, idOrName))
 	if err == nil {
 		if err := idx.enrichRow(&r); err != nil {
 			return EntityRow{}, err
@@ -613,32 +634,7 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 		return nil, 0, nil
 	}
 
-	var where []string
-	var args []any
-	where = append(where, "entities_fts MATCH ?")
-	args = append(args, ftsQuery)
-
-	if filter.Type != "" {
-		where = append(where, "e.type = ?")
-		args = append(args, filter.Type)
-	}
-	if filter.System != "" {
-		where = append(where, "e.system = ?")
-		args = append(args, filter.System)
-	}
-	if filter.Status != "" {
-		where = append(where, "e.status = ?")
-		args = append(args, filter.Status)
-	}
-	if filter.Triage != "" {
-		where = append(where, "e.triage = ?")
-		args = append(args, filter.Triage)
-	}
-	if filter.Label != "" {
-		where = append(where, "EXISTS (SELECT 1 FROM entity_labels el WHERE el.entity_id = e.id AND el.label = ?)")
-		args = append(args, filter.Label)
-	}
-	whereClause := "WHERE " + strings.Join(where, " AND ")
+	whereClause, args := buildFilterWhere("e", filter, []string{"entities_fts MATCH ?"}, []any{ftsQuery})
 
 	var total int
 	if err := idx.db.QueryRow(`
@@ -670,8 +666,8 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 	qLower := strings.ToLower(strings.TrimSpace(query))
 	var out []SearchResult
 	for rows.Next() {
-		var r EntityRow
-		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		r, err := scanEntitySummaryRow(rows)
+		if err != nil {
 			return nil, 0, err
 		}
 		matchedAvoid := ""
@@ -727,24 +723,7 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 	}
 	ftsQuery := strings.Join(quoted, " OR ")
 
-	var where []string
-	var args []any
-	where = append(where, "entities_fts MATCH ?")
-	args = append(args, ftsQuery)
-
-	if filter.Type != "" {
-		where = append(where, "e.type = ?")
-		args = append(args, filter.Type)
-	}
-	if filter.System != "" {
-		where = append(where, "e.system = ?")
-		args = append(args, filter.System)
-	}
-	if filter.Status != "" {
-		where = append(where, "e.status = ?")
-		args = append(args, filter.Status)
-	}
-	whereClause := "WHERE " + strings.Join(where, " AND ")
+	whereClause, args := buildFilterWhere("e", filter, []string{"entities_fts MATCH ?"}, []any{ftsQuery})
 
 	limit := filter.Limit
 	if limit <= 0 {
@@ -766,8 +745,8 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 
 	var out []SearchResult
 	for rows.Next() {
-		var r EntityRow
-		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		r, err := scanEntitySummaryRow(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, SearchResult{EntityRow: r})

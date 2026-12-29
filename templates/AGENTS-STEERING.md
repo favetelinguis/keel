@@ -27,10 +27,10 @@ keel list --type <issue|term|adr|req> --tsv
 keel show <id>
 
 # Create and update records
-keel new --type issue --title "<title>" --triage needs-triage
-keel new --type term --title "<term>" --avoid "<synonym>"
-keel new --type adr --title "<decision>"
-keel new --type req --title "<requirement>" --anchor "<path>::<symbol>"
+keel new issue "<title>" --triage needs-triage
+keel new term "<term>" --avoid "<synonym>"
+keel new adr "<decision>"
+keel new req "<requirement>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
 keel update <id> --triage ready-for-agent
 keel update <id> --accept          # seal an ADR
 keel close <id> --reason "<why>"

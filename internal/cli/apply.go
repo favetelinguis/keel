@@ -38,13 +38,6 @@ func newApplyCommand(opts Options) *cobra.Command {
 				return failErr(opts, 1, fmt.Errorf("read %s: %w", filePath, err))
 			}
 
-			var header struct {
-				Type string `yaml:"type"`
-			}
-			if err := yaml.Unmarshal(data, &header); err != nil {
-				return failErr(opts, 1, fmt.Errorf("parse YAML: %w", err))
-			}
-
 			st, err := store.Open(opts.WorkDir)
 			if err != nil {
 				return failErr(opts, 1, err)
@@ -53,187 +46,245 @@ func newApplyCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-
-			now := opts.Clock().UTC().Truncate(time.Second)
-
-			switch model.EntityType(header.Type) {
-			case model.TypeTerm:
-				var term model.Term
-				if err := yaml.Unmarshal(data, &term); err != nil {
-					return failErr(opts, 1, fmt.Errorf("parse term YAML: %w", err))
-				}
-				if term.ID == "" {
-					id, err := model.GenerateID(model.TypeTerm, now, opts.Rand)
-					if err != nil {
-						return failErr(opts, 1, err)
-					}
-					term.ID = id
-				}
-				action := "Created"
-				if existing, err := st.LoadTerm(term.ID); err == nil {
-					action = "Updated"
-					if term.CreatedAt.IsZero() {
-						term.CreatedAt = existing.CreatedAt
-					}
-				}
-				if term.CreatedAt.IsZero() {
-					term.CreatedAt = now
-				}
-				term.UpdatedAt = now
-
-				if err := term.Validate(cfg); err != nil {
-					return failErr(opts, 1, err)
-				}
-				path, err := st.SaveTerm(term)
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "%s term %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-					action, term.ID, term.Name, st.RelPath(path), term.ID)
-				return nil
-			case model.TypeIssue:
-				pol, err := st.LoadPolicy()
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				var iss model.Issue
-				if err := yaml.Unmarshal(data, &iss); err != nil {
-					return failErr(opts, 1, fmt.Errorf("parse issue YAML: %w", err))
-				}
-				if iss.ID == "" {
-					id, err := model.GenerateID(model.TypeIssue, now, opts.Rand)
-					if err != nil {
-						return failErr(opts, 1, err)
-					}
-					iss.ID = id
-				}
-				if iss.Status == "" {
-					iss.Status = "open"
-				}
-				if iss.Triage == "" && model.MatchingNonTriageLabel(iss.Labels, pol) == "" {
-					iss.Triage = "needs-triage"
-				}
-				action := "Created"
-				if existing, err := st.LoadIssue(iss.ID); err == nil {
-					action = "Updated"
-					if iss.CreatedAt.IsZero() {
-						iss.CreatedAt = existing.CreatedAt
-					}
-				}
-				if iss.CreatedAt.IsZero() {
-					iss.CreatedAt = now
-				}
-				iss.UpdatedAt = now
-
-				if err := iss.Validate(cfg, pol); err != nil {
-					return failErr(opts, 1, err)
-				}
-				allIssues, err := st.LoadAllIssues()
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				if err := graph.CheckCandidate(allIssues, iss, pol); err != nil {
-					return failErr(opts, 1, err)
-				}
-				path, err := st.SaveIssue(iss)
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "%s issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-					action, iss.ID, iss.Title, st.RelPath(path), iss.ID)
-				return nil
-			case model.TypeADR:
-				var adr model.ADR
-				if err := yaml.Unmarshal(data, &adr); err != nil {
-					return failErr(opts, 1, fmt.Errorf("parse adr YAML: %w", err))
-				}
-				if adr.ID == "" {
-					id, err := model.GenerateID(model.TypeADR, now, opts.Rand)
-					if err != nil {
-						return failErr(opts, 1, err)
-					}
-					adr.ID = id
-				}
-				action := "Created"
-				if existing, err := st.LoadADR(adr.ID); err == nil {
-					if existing.Status == model.ADRStatusAccepted {
-						return failErr(opts, 1, &store.AcceptedADRImmutableError{ID: adr.ID})
-					}
-					action = "Updated"
-					if adr.CreatedAt.IsZero() {
-						adr.CreatedAt = existing.CreatedAt
-					}
-				}
-				if adr.Status == "" {
-					adr.Status = model.ADRStatusDraft
-				}
-				if adr.Status == model.ADRStatusAccepted {
-					return failErr(opts, 1, fmt.Errorf("cannot set status: accepted via apply; run `keel update %s --accept` to validate and seal the ADR", adr.ID))
-				}
-				if adr.CreatedAt.IsZero() {
-					adr.CreatedAt = now
-				}
-				adr.UpdatedAt = now
-
-				if err := adr.Validate(cfg); err != nil {
-					return failErr(opts, 1, err)
-				}
-				path, err := st.SaveADR(adr)
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
-					action, adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
-				return nil
-			case model.TypeReq:
-				var req model.Requirement
-				if err := yaml.Unmarshal(data, &req); err != nil {
-					return failErr(opts, 1, fmt.Errorf("parse req YAML: %w", err))
-				}
-				if req.ID == "" {
-					id, err := model.GenerateID(model.TypeReq, now, opts.Rand)
-					if err != nil {
-						return failErr(opts, 1, err)
-					}
-					req.ID = id
-				}
-				action := "Created"
-				if existing, err := st.LoadReq(req.ID); err == nil {
-					action = "Updated"
-					if req.CreatedAt.IsZero() {
-						req.CreatedAt = existing.CreatedAt
-					}
-				}
-				if req.Status == "" {
-					req.Status = model.ReqStatusActive
-				}
-				if req.Level == "" {
-					req.Level = model.ReqLevelSystem
-				}
-				if req.Verification == "" {
-					req.Verification = model.ReqVerificationAutomated
-				}
-				if req.CreatedAt.IsZero() {
-					req.CreatedAt = now
-				}
-				req.UpdatedAt = now
-
-				if err := req.Validate(cfg); err != nil {
-					return failErr(opts, 1, err)
-				}
-				path, err := st.SaveReq(req)
-				if err != nil {
-					return failErr(opts, 1, err)
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "%s req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-					action, req.ID, req.Title, st.RelPath(path), req.ID)
-				return nil
-			default:
-				return failErr(opts, 1, fmt.Errorf("unsupported or missing entity type %q", header.Type))
+			pol, err := st.LoadPolicy()
+			if err != nil {
+				return failErr(opts, 1, err)
 			}
+
+			summary, err := applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), data, applyYAMLOptions{
+				Verb:            "apply",
+				AllowGenerateID: true,
+				ApplyDefaults:   true,
+				Rand:            opts.Rand,
+			})
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			_, _ = fmt.Fprint(opts.Stdout, summary)
+			return nil
 		},
 	}
 
 	cmd.Flags().StringVarP(&filePath, "file", "f", "", "YAML file path or '-' for stdin")
 	return cmd
+}
+
+type applyYAMLOptions struct {
+	ExpectedType    model.EntityType
+	ExpectedID      string
+	Action          string
+	Verb            string
+	AllowGenerateID bool
+	ApplyDefaults   bool
+	Rand            io.Reader
+}
+
+func applyRecordYAML(
+	st *store.Store,
+	cfg model.Config,
+	pol model.Policy,
+	now time.Time,
+	data []byte,
+	ao applyYAMLOptions,
+) (string, error) {
+	var header struct {
+		ID   string `yaml:"id"`
+		Type string `yaml:"type"`
+	}
+	if err := yaml.Unmarshal(data, &header); err != nil {
+		return "", fmt.Errorf("parse YAML: %w", err)
+	}
+	if ao.ExpectedType != "" && header.Type != string(ao.ExpectedType) {
+		return "", fmt.Errorf("cannot change entity type from %q to %q", ao.ExpectedType, header.Type)
+	}
+	if ao.ExpectedID != "" && header.ID != ao.ExpectedID {
+		return "", fmt.Errorf("cannot change record id from %q to %q", ao.ExpectedID, header.ID)
+	}
+
+	verb := ao.Verb
+	if verb == "" {
+		verb = "apply"
+	}
+
+	resolveAction := func(existed bool) string {
+		if ao.Action != "" {
+			return ao.Action
+		}
+		if existed {
+			return "Updated"
+		}
+		return "Created"
+	}
+
+	switch model.EntityType(header.Type) {
+	case model.TypeTerm:
+		var term model.Term
+		if err := yaml.Unmarshal(data, &term); err != nil {
+			return "", fmt.Errorf("parse term YAML: %w", err)
+		}
+		if term.ID == "" && ao.AllowGenerateID {
+			id, err := model.GenerateID(model.TypeTerm, now, ao.Rand)
+			if err != nil {
+				return "", err
+			}
+			term.ID = id
+		}
+		existed := false
+		if existing, err := st.LoadTerm(term.ID); err == nil {
+			existed = true
+			if term.CreatedAt.IsZero() {
+				term.CreatedAt = existing.CreatedAt
+			}
+		}
+		if term.CreatedAt.IsZero() {
+			term.CreatedAt = now
+		}
+		term.UpdatedAt = now
+		if err := term.Validate(cfg); err != nil {
+			return "", err
+		}
+		path, err := st.SaveTerm(term)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s term %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+			resolveAction(existed), term.ID, term.Name, st.RelPath(path), term.ID), nil
+
+	case model.TypeIssue:
+		var iss model.Issue
+		if err := yaml.Unmarshal(data, &iss); err != nil {
+			return "", fmt.Errorf("parse issue YAML: %w", err)
+		}
+		if iss.ID == "" && ao.AllowGenerateID {
+			id, err := model.GenerateID(model.TypeIssue, now, ao.Rand)
+			if err != nil {
+				return "", err
+			}
+			iss.ID = id
+		}
+		if ao.ApplyDefaults {
+			if iss.Status == "" {
+				iss.Status = "open"
+			}
+			if iss.Triage == "" && model.MatchingNonTriageLabel(iss.Labels, pol) == "" {
+				iss.Triage = "needs-triage"
+			}
+		}
+		existed := false
+		if existing, err := st.LoadIssue(iss.ID); err == nil {
+			existed = true
+			if iss.CreatedAt.IsZero() {
+				iss.CreatedAt = existing.CreatedAt
+			}
+		}
+		if iss.CreatedAt.IsZero() {
+			iss.CreatedAt = now
+		}
+		iss.UpdatedAt = now
+		if err := iss.Validate(cfg, pol); err != nil {
+			return "", err
+		}
+		allIssues, err := st.LoadAllIssues()
+		if err != nil {
+			return "", err
+		}
+		if err := graph.CheckCandidate(allIssues, iss, pol); err != nil {
+			return "", err
+		}
+		path, err := st.SaveIssue(iss)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+			resolveAction(existed), iss.ID, iss.Title, st.RelPath(path), iss.ID), nil
+
+	case model.TypeADR:
+		var adr model.ADR
+		if err := yaml.Unmarshal(data, &adr); err != nil {
+			return "", fmt.Errorf("parse adr YAML: %w", err)
+		}
+		if adr.ID == "" && ao.AllowGenerateID {
+			id, err := model.GenerateID(model.TypeADR, now, ao.Rand)
+			if err != nil {
+				return "", err
+			}
+			adr.ID = id
+		}
+		existed := false
+		if existing, err := st.LoadADR(adr.ID); err == nil {
+			if existing.Status == model.ADRStatusAccepted {
+				return "", &store.AcceptedADRImmutableError{ID: adr.ID}
+			}
+			existed = true
+			if adr.CreatedAt.IsZero() {
+				adr.CreatedAt = existing.CreatedAt
+			}
+		}
+		if ao.ApplyDefaults && adr.Status == "" {
+			adr.Status = model.ADRStatusDraft
+		}
+		if adr.Status == model.ADRStatusAccepted {
+			return "", fmt.Errorf("cannot set status: accepted via %s; run `keel update %s --accept` to validate and seal the ADR", verb, adr.ID)
+		}
+		if adr.CreatedAt.IsZero() {
+			adr.CreatedAt = now
+		}
+		adr.UpdatedAt = now
+		if err := adr.Validate(cfg); err != nil {
+			return "", err
+		}
+		path, err := st.SaveADR(adr)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
+			resolveAction(existed), adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID), nil
+
+	case model.TypeReq:
+		var req model.Requirement
+		if err := yaml.Unmarshal(data, &req); err != nil {
+			return "", fmt.Errorf("parse req YAML: %w", err)
+		}
+		if req.ID == "" && ao.AllowGenerateID {
+			id, err := model.GenerateID(model.TypeReq, now, ao.Rand)
+			if err != nil {
+				return "", err
+			}
+			req.ID = id
+		}
+		existed := false
+		if existing, err := st.LoadReq(req.ID); err == nil {
+			existed = true
+			if req.CreatedAt.IsZero() {
+				req.CreatedAt = existing.CreatedAt
+			}
+		}
+		if ao.ApplyDefaults {
+			if req.Status == "" {
+				req.Status = model.ReqStatusActive
+			}
+			if req.Level == "" {
+				req.Level = model.ReqLevelSystem
+			}
+			if req.Verification == "" {
+				req.Verification = model.ReqVerificationAutomated
+			}
+		}
+		if req.CreatedAt.IsZero() {
+			req.CreatedAt = now
+		}
+		req.UpdatedAt = now
+		if err := req.Validate(cfg); err != nil {
+			return "", err
+		}
+		path, err := st.SaveReq(req)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+			resolveAction(existed), req.ID, req.Title, st.RelPath(path), req.ID), nil
+
+	default:
+		return "", fmt.Errorf("unsupported or missing entity type %q", header.Type)
+	}
 }

@@ -42,7 +42,7 @@ When the user states how something works, check whether the code agrees. If you 
 When a term is resolved, record it in `keel` right there. Don't batch these up: capture them as they happen. Use the rules in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
 
 ```bash
-keel new --type term --title "<Term>" --system "<system>" --avoid "<synonym>"
+keel new term "<Term>" --system "<system>" --avoid "<synonym>"
 ```
 
 Terms should be devoid of implementation details: define what a concept *is*, not how it is implemented.
@@ -58,7 +58,7 @@ Only offer to create an **ADR** when all three are true:
 If any of the three is missing, skip the ADR. Use the rules in [ADR-FORMAT.md](./ADR-FORMAT.md).
 
 ```bash
-keel new --type adr --title "<decision>" --system "<system>"
+keel new adr "<decision>" --system "<system>"
 keel update <id> --accept    # seal once finalized
 ```
 
@@ -67,7 +67,7 @@ keel update <id> --accept    # seal once finalized
 When a durable behavioral invariant or constraint emerges that must stay verified against the codebase, record it as a **Requirement** anchored to real files/symbols:
 
 ```bash
-keel new --type req --title "<requirement>" --system "<system>" --anchor "<path>::<symbol>"
+keel new req "<requirement>" --system "<system>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
 ```
 
 Run `keel check` after adding or updating records to verify seals, anchors, and glossary integrity.

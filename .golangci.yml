@@ -19,7 +19,8 @@ linters:
             - "internal/store/**/*.go"
             - "internal/index/**/*.go"
             - "internal/graph/**/*.go"
-            - "internal/context/**/*.go"
+            - "internal/contextpkt/**/*.go"
+            - "internal/install/**/*.go"
             - "internal/check/**/*.go"
           deny:
             - pkg: "github.com/favetelinguis/keel/internal/cli"

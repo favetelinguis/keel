@@ -65,7 +65,7 @@ Once the user picks a candidate, call the Skill tool twice, for "grilling" and "
 
 Side effects happen inline as decisions crystallize:
 
-- **Naming a deepened module after a concept not in `keel`?** Add the **Term** with `keel new --type term`.
+- **Naming a deepened module after a concept not in `keel`?** Add the **Term** with `keel new term`.
 - **Sharpening a fuzzy term during the conversation?** Update the **Term** in `keel` right there (`keel edit <id>` or `keel apply`).
-- **User rejects the candidate with a load-bearing reason?** Offer an **ADR** (`keel new --type adr`), framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
+- **User rejects the candidate with a load-bearing reason?** Offer an **ADR** (`keel new adr`), framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
 - **Want to explore alternative interfaces for the deepened module?** Call the Skill tool with "codebase-design" and use its design-it-twice parallel sub-agent pattern.

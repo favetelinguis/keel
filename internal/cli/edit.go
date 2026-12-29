@@ -12,9 +12,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"gopkg.in/yaml.v3"
 
-	"github.com/favetelinguis/keel/internal/graph"
 	"github.com/favetelinguis/keel/internal/index"
 	"github.com/favetelinguis/keel/internal/model"
 	"github.com/favetelinguis/keel/internal/store"
@@ -56,7 +54,12 @@ func newEditCommand(opts Options) *cobra.Command {
 			}
 
 			saved, summary, err := runValidatedEditorLoop(opts, "keel-edit-"+row.ID+"-*.yaml", initial, func(edited []byte) (string, error) {
-				return validateAndSaveEdited(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), entityType, row.ID, "Updated", edited)
+				return applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
+					ExpectedType: entityType,
+					ExpectedID:   row.ID,
+					Action:       "Updated",
+					Verb:         "edit",
+				})
 			})
 			if err != nil {
 				return failErr(opts, 1, err)
@@ -121,7 +124,11 @@ func runNewWithEditor(opts Options, entityType model.EntityType, starter []byte)
 	}
 
 	saved, summary, err := runValidatedEditorLoop(opts, "keel-new-"+string(entityType)+"-*.yaml", starter, func(edited []byte) (string, error) {
-		return validateAndSaveEdited(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), entityType, "", "Created", edited)
+		return applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
+			ExpectedType: entityType,
+			Action:       "Created",
+			Verb:         "edit",
+		})
 	})
 	if err != nil {
 		return failErr(opts, 1, err)
@@ -132,139 +139,6 @@ func runNewWithEditor(opts Options, entityType model.EntityType, starter []byte)
 	}
 	_, _ = fmt.Fprint(opts.Stdout, summary)
 	return nil
-}
-
-func validateAndSaveEdited(
-	st *store.Store,
-	cfg model.Config,
-	pol model.Policy,
-	now time.Time,
-	expectedType model.EntityType,
-	expectedID string,
-	action string,
-	data []byte,
-) (string, error) {
-	var header struct {
-		ID   string `yaml:"id"`
-		Type string `yaml:"type"`
-	}
-	if err := yaml.Unmarshal(data, &header); err != nil {
-		return "", fmt.Errorf("parse YAML: %w", err)
-	}
-	if header.Type != string(expectedType) {
-		return "", fmt.Errorf("cannot change entity type from %q to %q", expectedType, header.Type)
-	}
-	if expectedID != "" && header.ID != expectedID {
-		return "", fmt.Errorf("cannot change record id from %q to %q", expectedID, header.ID)
-	}
-
-	switch expectedType {
-	case model.TypeTerm:
-		var term model.Term
-		if err := yaml.Unmarshal(data, &term); err != nil {
-			return "", fmt.Errorf("parse term YAML: %w", err)
-		}
-		if existing, err := st.LoadTerm(term.ID); err == nil && term.CreatedAt.IsZero() {
-			term.CreatedAt = existing.CreatedAt
-		}
-		if term.CreatedAt.IsZero() {
-			term.CreatedAt = now
-		}
-		term.UpdatedAt = now
-		if err := term.Validate(cfg); err != nil {
-			return "", err
-		}
-		path, err := st.SaveTerm(term)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%s term %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-			action, term.ID, term.Name, st.RelPath(path), term.ID), nil
-
-	case model.TypeIssue:
-		var iss model.Issue
-		if err := yaml.Unmarshal(data, &iss); err != nil {
-			return "", fmt.Errorf("parse issue YAML: %w", err)
-		}
-		if existing, err := st.LoadIssue(iss.ID); err == nil && iss.CreatedAt.IsZero() {
-			iss.CreatedAt = existing.CreatedAt
-		}
-		if iss.CreatedAt.IsZero() {
-			iss.CreatedAt = now
-		}
-		iss.UpdatedAt = now
-		if err := iss.Validate(cfg, pol); err != nil {
-			return "", err
-		}
-		allIssues, err := st.LoadAllIssues()
-		if err != nil {
-			return "", err
-		}
-		if err := graph.CheckCandidate(allIssues, iss, pol); err != nil {
-			return "", err
-		}
-		path, err := st.SaveIssue(iss)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%s issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-			action, iss.ID, iss.Title, st.RelPath(path), iss.ID), nil
-
-	case model.TypeADR:
-		var adr model.ADR
-		if err := yaml.Unmarshal(data, &adr); err != nil {
-			return "", fmt.Errorf("parse adr YAML: %w", err)
-		}
-		if existing, err := st.LoadADR(adr.ID); err == nil {
-			if existing.Status == model.ADRStatusAccepted {
-				return "", &store.AcceptedADRImmutableError{ID: adr.ID}
-			}
-			if adr.CreatedAt.IsZero() {
-				adr.CreatedAt = existing.CreatedAt
-			}
-		}
-		if adr.Status == model.ADRStatusAccepted {
-			return "", fmt.Errorf("cannot set status: accepted via edit; run `keel update %s --accept` to validate and seal the ADR", adr.ID)
-		}
-		if adr.CreatedAt.IsZero() {
-			adr.CreatedAt = now
-		}
-		adr.UpdatedAt = now
-		if err := adr.Validate(cfg); err != nil {
-			return "", err
-		}
-		path, err := st.SaveADR(adr)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
-			action, adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID), nil
-
-	case model.TypeReq:
-		var req model.Requirement
-		if err := yaml.Unmarshal(data, &req); err != nil {
-			return "", fmt.Errorf("parse req YAML: %w", err)
-		}
-		if existing, err := st.LoadReq(req.ID); err == nil && req.CreatedAt.IsZero() {
-			req.CreatedAt = existing.CreatedAt
-		}
-		if req.CreatedAt.IsZero() {
-			req.CreatedAt = now
-		}
-		req.UpdatedAt = now
-		if err := req.Validate(cfg); err != nil {
-			return "", err
-		}
-		path, err := st.SaveReq(req)
-		if err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%s req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
-			action, req.ID, req.Title, st.RelPath(path), req.ID), nil
-
-	default:
-		return "", fmt.Errorf("unsupported entity type %q", expectedType)
-	}
 }
 
 func runValidatedEditorLoop(

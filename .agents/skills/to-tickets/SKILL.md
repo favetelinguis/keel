@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # To Tickets
 
-Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices published as `keel` issues with native **blocking edges** (`--blocked-by`). Never write `.scratch/` or standalone ticket Markdown files.
+Break a plan, spec, or conversation into a set of **tickets**: tracer-bullet vertical slices published as `keel` issues with native **blocking edges** (`--block-by`). Never write `.scratch/` or standalone ticket Markdown files.
 
 ## Process
 
@@ -39,10 +39,11 @@ Present the proposed breakdown as a numbered list showing **Title**, **Blocked b
 
 ### 5. Publish to `keel`
 
-Publish one `keel` issue per ticket in dependency order (blockers first) so each ticket's `--blocked-by` edges reference real `keel` IDs:
+Publish one `keel` issue per ticket in dependency order (blockers first), then wire `--block-by` edges referencing real `keel` IDs:
 
 ```bash
-keel new --type issue --title "<Ticket title>" --triage ready-for-agent --blocked-by <blocker-id>
+keel new issue "<Ticket title>" --triage ready-for-agent
+keel update <ticket-id> --block-by <blocker-id>
 ```
 
 If the source was an existing parent spec issue, link it with `--parent <spec-id>` and do NOT close or modify the parent issue.

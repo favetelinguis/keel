@@ -12,7 +12,7 @@ This skill takes the current conversation context and codebase understanding and
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it as a `keel` issue with `--triage ready-for-agent` (`keel new --type issue --title "<spec title>" --triage ready-for-agent --label spec`).
+3. Write the spec using the template below, then publish it as a `keel` issue with `--triage ready-for-agent` (`keel new issue "<spec title>" --triage ready-for-agent --label spec`).
 
 <spec-template>
 

@@ -7,7 +7,7 @@ Domain terms and requirements live in `.keel/` as typed `term` and `req` records
 Create with:
 
 ```bash
-keel new --type term --title "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoid "<synonym2>"
+keel new term "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoid "<synonym2>"
 ```
 
 ### Rules
@@ -23,7 +23,7 @@ keel new --type term --title "<Canonical Term>" --system "<system>" --avoid "<sy
 Create with:
 
 ```bash
-keel new --type req --title "<Requirement>" --system "<system>" --anchor "<path>::<symbol>"
+keel new req "<Requirement>" --system "<system>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
 ```
 
 ### Rules
