@@ -5,7 +5,7 @@ status: active
 level: invariant
 verification: review
 derived_from:
-  - ADR-20261229-067c
+  - ADR-20261229-ba11
 summary: Prefer clean breaking changes to schemas, CLI flags, and internals over backwards-compatibility shims, deprecation layers, or migration ceremony.
 must:
   - Make clean, direct breaking changes to YAML schemas, CLI flags, and internal APIs when improving the design

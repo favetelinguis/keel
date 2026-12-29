@@ -1,0 +1,22 @@
+id: ADR-20261229-ba11
+type: adr
+title: Five-entity Store adding a lean topology-first System entity
+status: accepted
+decision: 'Expand the **Store** from four to five typed entities (issue, term, adr, req, system), replacing systems[] in config.yaml with flat peer **System** records that capture ownership (summary, disk-verified scope[]) and directed depends_on[] contracts while keeping procedural workflows in .agents/skills/, mechanical rules in linters, and behavioral flows or invariants in **Requirement** records (level: behavior | invariant).'
+options:
+  - name: Four-entity Store with config.yaml systems[] (superseded)
+    rationale: Left **System** identifiers ungrounded with no ownership scope[] or cross-system dependency contracts, forcing agents to guess architecture and blast radius across interconnected systems.
+  - name: Rich System overview entity (+ entrypoints, non-goals, prose)
+    rationale: Overlaps with **Requirement** records and repeats internals agents can read from files; agent-navigation studies show prose overviews raise task cost without improving navigation.
+  - name: Enriched systems map inside config.yaml
+    rationale: Concentrates unrelated bounded-context edits into one file, causing merge conflicts across parallel Git worktrees and breaking uniform per-entity indexing, search, and verification.
+consequences:
+  - 'Every active **System** is a uniform SYS-YYYYMMDD-xxxx YAML file with a unique kebab-case slug, status: active | deprecated (preserving historical sealed **ADR** records), and mandatory scope[] supporting files, directories, globs, or submodules for both coding and non-code planning repos.'
+  - '**Requirement** level renames from system | invariant to behavior | invariant so **System** has one unambiguous meaning across the **Store**.'
+  - keel context --map renders a deterministic, token-budgeted whole-repo topology map on demand, eliminating hand-maintained ARCHITECTURE.md drift.
+supersedes:
+  - ADR-20261229-067c
+accepted_at: 2026-12-29T23:06:53Z
+seal: sha256:620ddae7247fabd8387d4031f53ccbb8985616a2cf0fd0c8f3b6127608a2c381
+created_at: 2026-12-29T23:06:31Z
+updated_at: 2026-12-29T23:06:53Z

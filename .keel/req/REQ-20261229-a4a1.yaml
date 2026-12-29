@@ -6,7 +6,7 @@ level: system
 verification: automated
 derived_from:
   - ADR-20261229-4680
-  - ADR-20261229-498f
+  - ADR-20261229-7d86
 summary: Mechanically verify **Store** integrity, two-layer **ADR** **Seal** immutability, **Requirement** file/symbol anchors, and policy rules via keel check.
 flow:
   - Layer 1 verifies every accepted ADR canonical YAML matches its embedded SHA-256 Seal

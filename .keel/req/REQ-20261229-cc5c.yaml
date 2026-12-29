@@ -5,7 +5,7 @@ status: active
 level: invariant
 verification: review
 derived_from:
-  - ADR-20261229-067c
+  - ADR-20261229-ba11
 summary: Test observable CLI behavior through the top-level execCLI seam against real temporary Git repos using pure Go stdlib testing.
 must:
   - Write external *_test black-box tests using Go stdlib testing with custom t.Helper() helpers and table-driven t.Run subtests

@@ -1,11 +1,11 @@
 id: TERM-20261229-95f0
 type: term
 name: System
-definition: An optional subsystem or bounded-context identifier declared in repository config to scope and filter records across a flat **Store**.
+definition: An optional flat bounded context stored in the **Store**, anchored to repository files, directories, globs, or submodules, defining ownership and directed inter-system contracts.
 avoid:
   - Module
   - package
   - component
   - sub-repo
 created_at: 2026-12-29T19:51:10Z
-updated_at: 2026-12-29T19:51:10Z
+updated_at: 2026-12-29T23:06:53Z

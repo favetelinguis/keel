@@ -5,8 +5,8 @@ status: active
 level: system
 verification: automated
 derived_from:
-  - ADR-20261229-498f
-  - ADR-20261229-067c
+  - ADR-20261229-7d86
+  - ADR-20261229-ba11
 summary: Dynamically assemble a single budget-capped **Context Packet** for file paths, an **Issue**, a **System**, or a Git diff without storing mutable-to-mutable links.
 flow:
   - Match active Requirements via scope globs, anchors, System filter, or synonym-expanded FTS5
