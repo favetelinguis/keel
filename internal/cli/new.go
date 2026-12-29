@@ -34,6 +34,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 		labels   []string
 		triage   string
 		template bool
+		editFlag bool
 	)
 
 	cmd := &cobra.Command{
@@ -43,7 +44,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
 
-			if template {
+			if template || editFlag {
 				id, err := model.GenerateID(model.TypeIssue, now, opts.Rand)
 				if err != nil {
 					return failErr(opts, 1, err)
@@ -52,11 +53,15 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 				if sampleKind == "" {
 					sampleKind = "task"
 				}
+				sampleTitle := "Example issue title"
+				if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+					sampleTitle = strings.TrimSpace(args[0])
+				}
 				sample := model.Issue{
 					ID:          id,
 					Type:        string(model.TypeIssue),
 					Kind:        sampleKind,
-					Title:       "Example issue title",
+					Title:       sampleTitle,
 					Status:      "open",
 					Triage:      "needs-triage",
 					System:      system,
@@ -72,6 +77,9 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 				data, err := model.MarshalCanonicalYAML(sample)
 				if err != nil {
 					return failErr(opts, 1, err)
+				}
+				if editFlag {
+					return runNewWithEditor(opts, model.TypeIssue, data)
 				}
 				_, _ = opts.Stdout.Write(data)
 				return nil
@@ -139,6 +147,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "label(s) (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Issue YAML document to stdout without writing")
+	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter Issue YAML template in $EDITOR and validate on save")
 	return cmd
 }
 
@@ -148,6 +157,7 @@ func newNewTermCommand(opts Options) *cobra.Command {
 		avoid      []string
 		system     string
 		template   bool
+		editFlag   bool
 	)
 
 	cmd := &cobra.Command{
@@ -157,15 +167,19 @@ func newNewTermCommand(opts Options) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
 
-			if template {
+			if template || editFlag {
 				id, err := model.GenerateID(model.TypeTerm, now, opts.Rand)
 				if err != nil {
 					return failErr(opts, 1, err)
 				}
+				sampleName := "Example Term"
+				if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+					sampleName = strings.TrimSpace(args[0])
+				}
 				sample := model.Term{
 					ID:         id,
 					Type:       string(model.TypeTerm),
-					Name:       "Example Term",
+					Name:       sampleName,
 					Definition: "Concise definition (<=280 chars), bolding related **Terms**.",
 					Avoid:      []string{"retired synonym"},
 					System:     system,
@@ -175,6 +189,9 @@ func newNewTermCommand(opts Options) *cobra.Command {
 				data, err := model.MarshalCanonicalYAML(sample)
 				if err != nil {
 					return failErr(opts, 1, err)
+				}
+				if editFlag {
+					return runNewWithEditor(opts, model.TypeTerm, data)
 				}
 				_, _ = opts.Stdout.Write(data)
 				return nil
@@ -227,6 +244,7 @@ func newNewTermCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringSliceVar(&avoid, "avoid", nil, "avoided synonym(s) (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Term YAML document to stdout without writing")
+	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter Term YAML template in $EDITOR and validate on save")
 	return cmd
 }
 
@@ -239,6 +257,7 @@ func newNewADRCommand(opts Options) *cobra.Command {
 		supersedes   []string
 		sources      []string
 		template     bool
+		editFlag     bool
 	)
 
 	cmd := &cobra.Command{
@@ -248,15 +267,19 @@ func newNewADRCommand(opts Options) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
 
-			if template {
+			if template || editFlag {
 				id, err := model.GenerateID(model.TypeADR, now, opts.Rand)
 				if err != nil {
 					return failErr(opts, 1, err)
 				}
+				sampleTitle := "Example Architectural Decision"
+				if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+					sampleTitle = strings.TrimSpace(args[0])
+				}
 				sample := model.ADR{
 					ID:       id,
 					Type:     string(model.TypeADR),
-					Title:    "Example Architectural Decision",
+					Title:    sampleTitle,
 					Status:   model.ADRStatusDraft,
 					System:   system,
 					Decision: "Concise decision rationale (<=1200 chars).",
@@ -274,6 +297,9 @@ func newNewADRCommand(opts Options) *cobra.Command {
 				data, err := model.MarshalCanonicalYAML(sample)
 				if err != nil {
 					return failErr(opts, 1, err)
+				}
+				if editFlag {
+					return runNewWithEditor(opts, model.TypeADR, data)
 				}
 				_, _ = opts.Stdout.Write(data)
 				return nil
@@ -342,6 +368,7 @@ func newNewADRCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "superseded ADR ID(s) (repeatable or comma-separated)")
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "inline source in 'url' or 'url|note' format (repeatable)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter ADR YAML document to stdout without writing")
+	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter ADR YAML template in $EDITOR and validate on save")
 	return cmd
 }
 
@@ -392,6 +419,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 		verifiedBy    []string
 		sources       []string
 		template      bool
+		editFlag      bool
 	)
 
 	cmd := &cobra.Command{
@@ -401,7 +429,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
 
-			if template {
+			if template || editFlag {
 				id, err := model.GenerateID(model.TypeReq, now, opts.Rand)
 				if err != nil {
 					return failErr(opts, 1, err)
@@ -414,10 +442,14 @@ func newNewReqCommand(opts Options) *cobra.Command {
 				if sampleVerification == "" {
 					sampleVerification = model.ReqVerificationAutomated
 				}
+				sampleTitle := "Example requirement title"
+				if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
+					sampleTitle = strings.TrimSpace(args[0])
+				}
 				sample := model.Requirement{
 					ID:           id,
 					Type:         string(model.TypeReq),
-					Title:        "Example requirement title",
+					Title:        sampleTitle,
 					System:       system,
 					Status:       model.ReqStatusActive,
 					Level:        sampleLevel,
@@ -439,6 +471,9 @@ func newNewReqCommand(opts Options) *cobra.Command {
 				data, err := model.MarshalCanonicalYAML(sample)
 				if err != nil {
 					return failErr(opts, 1, err)
+				}
+				if editFlag {
+					return runNewWithEditor(opts, model.TypeReq, data)
 				}
 				_, _ = opts.Stdout.Write(data)
 				return nil
@@ -524,6 +559,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringArrayVar(&verifiedBy, "verified-by", nil, "verification anchor in 'path[#symbol]|how' format (repeatable)")
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "inline source in 'url' or 'url|note' format (repeatable)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Requirement YAML document to stdout without writing")
+	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter Requirement YAML template in $EDITOR and validate on save")
 	return cmd
 }
 
