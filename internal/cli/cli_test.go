@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,5 +91,24 @@ func assertNoError(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	origVersion, origCommit, origDate := cli.Version, cli.Commit, cli.Date
+	t.Cleanup(func() {
+		cli.Version, cli.Commit, cli.Date = origVersion, origCommit, origDate
+	})
+
+	cli.Version = "0.1.0"
+	cli.Commit = "abc1234"
+	cli.Date = "2026-12-29T00:00:00Z"
+
+	res := execCLI(t, t.TempDir(), "--version")
+	assertExitCode(t, res, 0)
+
+	want := "keel version 0.1.0 (commit abc1234, built 2026-12-29T00:00:00Z)"
+	if got := strings.TrimSpace(res.Stdout); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
 	}
 }

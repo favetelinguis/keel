@@ -1,3 +1,4 @@
 /keel
+/dist/
 *.test
 *.out

@@ -3,12 +3,34 @@ package cli
 import (
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
 	"time"
 
 	"github.com/spf13/cobra"
 )
+
+// Build metadata overridden at link time via -ldflags.
+var (
+	Version = "dev"
+	Commit  = "none"
+	Date    = "unknown"
+)
+
+func versionString() string {
+	v := Version
+	if v == "dev" {
+		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+			v = info.Main.Version
+		}
+	}
+	if Commit == "none" && Date == "unknown" {
+		return v
+	}
+	return fmt.Sprintf("%s (commit %s, built %s)", v, Commit, Date)
+}
 
 // Options configures I/O streams and execution context for the CLI.
 type Options struct {
@@ -85,6 +107,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 	root := &cobra.Command{
 		Use:           "keel",
 		Short:         "Git-native typed issue tracker and knowledge-base CLI",
+		Version:       versionString(),
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
