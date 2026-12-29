@@ -1,6 +1,6 @@
 # Out-of-Scope Knowledge Base (Keel `wontfix` Issues)
 
-In `keel`, closed `wontfix` issues serve as the persistent out-of-scope knowledge base. Never create `.out-of-scope/*.md` files.
+In `keel`, closed `wontfix` issues serve as the persistent out-of-scope knowledge base. Never create standalone out-of-scope Markdown files.
 
 This serves two purposes:
 

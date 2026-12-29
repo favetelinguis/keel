@@ -74,7 +74,7 @@ Show counts and a one-line summary per item. Let the maintainer pick.
    - `wontfix`: update with `--triage wontfix` and close with `keel close <id> --reason "<why>"`:
      - **Already implemented**: point to where the behavior already lives in the codebase.
      - **Rejected (bug)**: give a polite explanation, then close.
-     - **Rejected (enhancement)**: record the durable rejection rationale directly on the `wontfix` issue comment (see [OUT-OF-SCOPE.md](OUT-OF-SCOPE.md)) — never create `.out-of-scope/*.md` files.
+     - **Rejected (enhancement)**: record the durable rejection rationale directly on the `wontfix` issue comment (see [OUT-OF-SCOPE.md](OUT-OF-SCOPE.md)) — never create standalone out-of-scope Markdown files.
    - `needs-triage`: run `keel update <id> --triage needs-triage` with an optional comment if there is partial progress.
 
 ## Quick state override

@@ -5,7 +5,7 @@ description: Build and sharpen a project's domain model in keel. Use when discus
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and recording **Terms**, **ADRs**, and **Requirements** via `keel` the moment they crystallise. Never write internal Markdown docs (`GLOSSARY.md`, `docs/adr/`, etc.); `.keel/` is the single source of truth.
+Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and recording **Terms**, **ADRs**, and **Requirements** via `keel` the moment they crystallise. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
 
 ## Querying the existing model
 
