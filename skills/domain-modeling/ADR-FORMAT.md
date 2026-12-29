@@ -1,6 +1,6 @@
 # ADR Format (Keel)
 
-ADRs live in `.keel/` as typed `adr` records created via `keel new --type adr`. Never create `docs/adr/*.md` files.
+ADRs live in `.keel/` as typed `adr` records created via `keel new --type adr`. Never create standalone ADR Markdown files.
 
 ## Body structure
 

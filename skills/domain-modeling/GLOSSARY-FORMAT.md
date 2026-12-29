@@ -1,6 +1,6 @@
 # Term & Requirement Format (Keel)
 
-Domain terms and requirements live in `.keel/` as typed `term` and `req` records. Never create `GLOSSARY.md` or `GLOSSARY-MAP.md`.
+Domain terms and requirements live in `.keel/` as typed `term` and `req` records. Never create standalone glossary Markdown files.
 
 ## Terms
 

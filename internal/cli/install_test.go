@@ -7,7 +7,8 @@ import (
 	"testing"
 )
 
-var expectedBatch1Skills = []string{
+var expectedAllSkills = []string{
+	// Batch 1
 	"ask-keel",
 	"grilling",
 	"domain-modeling",
@@ -19,6 +20,18 @@ var expectedBatch1Skills = []string{
 	"research",
 	"prototype",
 	"writing-for-agents",
+	// Batch 2
+	"implement",
+	"implement-spec",
+	"tdd",
+	"code-review",
+	"pr",
+	"retro",
+	"improve-codebase-architecture",
+	"codebase-design",
+	"diagnosing-bugs",
+	"handoff",
+	"wait-what",
 }
 
 func TestInstallCreatesSkillsNoticeAndAgentsMD(t *testing.T) {
@@ -28,7 +41,7 @@ func TestInstallCreatesSkillsNoticeAndAgentsMD(t *testing.T) {
 	assertExitCode(t, res, 0)
 
 	skillsDir := filepath.Join(dir, ".agents", "skills")
-	for _, name := range expectedBatch1Skills {
+	for _, name := range expectedAllSkills {
 		skillPath := filepath.Join(skillsDir, name, "SKILL.md")
 		data, err := os.ReadFile(skillPath)
 		if err != nil {
@@ -37,6 +50,12 @@ func TestInstallCreatesSkillsNoticeAndAgentsMD(t *testing.T) {
 		if !strings.Contains(string(data), "name: "+name) {
 			t.Fatalf("skill %s missing frontmatter name: %s", name, skillPath)
 		}
+	}
+
+	creditsBytes, err := os.ReadFile(filepath.Join(skillsDir, "pr", "CREDITS.md"))
+	assertNoError(t, err)
+	if !strings.Contains(string(creditsBytes), "Dex Horthy") {
+		t.Fatalf("pr/CREDITS.md missing Dex Horthy attribution:\n%s", string(creditsBytes))
 	}
 
 	noticeBytes, err := os.ReadFile(filepath.Join(skillsDir, "NOTICE"))
@@ -54,6 +73,44 @@ func TestInstallCreatesSkillsNoticeAndAgentsMD(t *testing.T) {
 	if !strings.Contains(agents, "README.md") || !strings.Contains(agents, "keel context --for") {
 		t.Fatalf("AGENTS.md missing steering content:\n%s", agents)
 	}
+}
+
+func TestInstalledSkillsHaveNoStaleTrackerOrDocReferences(t *testing.T) {
+	dir := initGitRepo(t)
+
+	res := execCLI(t, dir, "install")
+	assertExitCode(t, res, 0)
+
+	forbidden := []string{
+		"setup-matt-pocock-skills",
+		"GLOSSARY.md",
+		"CODING_STANDARDS.md",
+		"docs/adr/",
+		".out-of-scope/",
+	}
+
+	skillsDir := filepath.Join(dir, ".agents", "skills")
+	err := filepath.WalkDir(skillsDir, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || filepath.Ext(path) != ".md" {
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		content := string(data)
+		for _, bad := range forbidden {
+			if strings.Contains(content, bad) {
+				rel, _ := filepath.Rel(skillsDir, path)
+				t.Errorf("installed skill file %s contains forbidden stale reference %q", rel, bad)
+			}
+		}
+		return nil
+	})
+	assertNoError(t, err)
 }
 
 func TestInstallAgentsMDIdempotentAndPreservesSurrounding(t *testing.T) {
