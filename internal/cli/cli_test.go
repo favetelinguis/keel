@@ -41,6 +41,14 @@ func execCLIWithInput(t *testing.T, workDir string, stdin io.Reader, args ...str
 	}, args...)
 }
 
+func execCLIWithEnv(t *testing.T, workDir string, env []string, args ...string) cliResult {
+	t.Helper()
+	return execCLICustom(t, cli.Options{
+		WorkDir: workDir,
+		Env:     env,
+	}, args...)
+}
+
 func execCLICustom(t *testing.T, opts cli.Options, args ...string) cliResult {
 	t.Helper()
 	var stdout, stderr bytes.Buffer

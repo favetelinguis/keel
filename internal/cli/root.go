@@ -94,6 +94,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 
 	root.AddCommand(
 		newInitCommand(opts),
+		newInstallCommand(opts),
 		newNewCommand(opts),
 		newApplyCommand(opts),
 		newListCommand(opts),
