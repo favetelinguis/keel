@@ -108,6 +108,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 		newPlanCommand(opts),
 		newAffectedCommand(opts),
 		newCheckCommand(opts),
+		newContextCommand(opts),
 	)
 
 	return root
