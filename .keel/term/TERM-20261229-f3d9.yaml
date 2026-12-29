@@ -1,0 +1,10 @@
+id: TERM-20261229-f3d9
+type: term
+name: Frontier
+definition: The set of open, unblocked, unassigned **Issue** records eligible to be worked next, ordered oldest-first by creation time.
+avoid:
+  - Backlog
+  - sprint
+  - priority queue
+created_at: 2026-12-29T19:51:10Z
+updated_at: 2026-12-29T19:51:10Z

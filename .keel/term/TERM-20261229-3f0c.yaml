@@ -1,0 +1,10 @@
+id: TERM-20261229-3f0c
+type: term
+name: Triage State
+definition: A first-class, mutually exclusive readiness state on an **Issue** (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix, or omitted for discovery workflows).
+avoid:
+  - Priority
+  - status label
+  - stage
+created_at: 2026-12-29T19:51:10Z
+updated_at: 2026-12-29T19:51:10Z

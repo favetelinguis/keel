@@ -1,0 +1,20 @@
+id: ADR-20261229-693c
+type: adr
+title: Uniform creation-time IDs across all entities
+status: accepted
+decision: Assign every record a creation-time ID of the form <TYPE>-<YYYYMMDD>-<4-hex> (ISS-, ADR-, REQ-, TERM-), storing exact RFC3339 created_at inside the YAML for sub-day ordering.
+options:
+  - name: Sequential ADR numbers (ADR-0009-slug) and readable slugs for req/term
+    rationale: Causes numbering collisions across parallel Git worktrees and forces file renames (breaking links) when titles or term names evolve.
+  - name: Dotted hierarchical child IDs (epic.1, epic.2)
+    rationale: Collides when parallel worktrees add children to the same epic and breaks on reparenting.
+  - name: Second-level timestamps (YYYYMMDD-HHMMSS-<4-hex>)
+    rationale: Longer to read and cite (24+ chars) while created_at inside YAML already gives sub-second tie-breaking.
+consequences:
+  - Files naturally sort chronologically in ls, git diff, and directory listings with zero parallel-worktree collisions across all four entity types.
+  - Renaming a record's title or canonical term name never renames its file or invalidates references.
+  - Human-readable browsing relies on keel list --tsv (or top YAML fields) piped into fzf + $EDITOR.
+accepted_at: 2026-12-29T19:51:33Z
+seal: sha256:f0f50af9b27994bbc6fa25e3c30b4ab45ca9debabd5cc7015eb0ee644793719b
+created_at: 2026-12-29T19:51:33Z
+updated_at: 2026-12-29T19:51:33Z

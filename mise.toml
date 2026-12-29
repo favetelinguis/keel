@@ -19,6 +19,10 @@ run = "go test -race -v ./..."
 description = "Run golangci-lint"
 run = "golangci-lint run ./..."
 
+[tasks.keel-check]
+description = "Verify .keel/ store integrity, ADR seals, and requirement anchors"
+run = "go run ./cmd/keel check"
+
 [tasks.check]
-description = "Run build, lint, and race tests"
-depends = ["build", "lint", "test"]
+description = "Run build, lint, race tests, and keel check"
+depends = ["build", "lint", "test", "keel-check"]

@@ -1,0 +1,11 @@
+check:
+    superseded_adr_ref: error
+    glossary_avoid: error
+    undefined_bold_term: warn
+close_policy:
+    require_all_ac: true
+    min_close_reason_length: 20
+    forbid_open_child_issues: true
+    allow_bypass: true
+non_triage_labels:
+    - wayfinder:*
