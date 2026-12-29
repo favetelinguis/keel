@@ -1,0 +1,549 @@
+package index
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/favetelinguis/keel/internal/model"
+	"github.com/favetelinguis/keel/internal/store"
+)
+
+const schemaVersion = 1
+
+const schemaSQL = `
+CREATE TABLE IF NOT EXISTS file_state (
+	path TEXT PRIMARY KEY,
+	mtime_ns INTEGER NOT NULL,
+	sha256 TEXT NOT NULL,
+	entity_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS entities (
+	id TEXT PRIMARY KEY,
+	type TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT '',
+	meta TEXT NOT NULL DEFAULT '',
+	system TEXT NOT NULL DEFAULT '',
+	title TEXT NOT NULL,
+	body TEXT NOT NULL DEFAULT '',
+	avoid TEXT NOT NULL DEFAULT '',
+	yaml_path TEXT NOT NULL,
+	created_at TEXT NOT NULL,
+	updated_at TEXT NOT NULL
+);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
+	id UNINDEXED,
+	type UNINDEXED,
+	title,
+	body,
+	avoid
+);
+`
+
+// EntityRow is a projected summary of an indexed entity.
+type EntityRow struct {
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	Status    string `json:"status,omitempty"`
+	Meta      string `json:"meta,omitempty"`
+	System    string `json:"system,omitempty"`
+	Title     string `json:"title"`
+	Body      string `json:"body,omitempty"`
+	Avoid     string `json:"avoid,omitempty"`
+	YAMLPath  string `json:"yaml_path"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+// ListFilter filters list and search queries.
+type ListFilter struct {
+	Type   string
+	System string
+	Limit  int
+}
+
+// SearchResult is a ranked FTS5 search hit.
+type SearchResult struct {
+	EntityRow
+	MatchedAvoid string `json:"matched_avoid,omitempty"`
+}
+
+// NotFoundError is returned when an entity ID or Term name cannot be resolved.
+type NotFoundError struct {
+	Query       string
+	Suggestions []string
+}
+
+func (e *NotFoundError) Error() string {
+	if len(e.Suggestions) == 0 {
+		return fmt.Sprintf("record %q not found", e.Query)
+	}
+	return fmt.Sprintf("record %q not found; did you mean: %s?", e.Query, strings.Join(e.Suggestions, ", "))
+}
+
+// Index manages the ephemeral local SQLite FTS5 cache (.keel/index.db).
+type Index struct {
+	db    *sql.DB
+	store *store.Store
+}
+
+// Open opens (or transparently recreates) .keel/index.db and incrementally syncs it from the Store.
+func Open(st *store.Store) (*Index, error) {
+	dbPath := st.IndexPath()
+	db, err := openAndVerify(dbPath)
+	if err != nil {
+		removeDBFiles(dbPath)
+		db, err = createFreshDB(dbPath)
+		if err != nil {
+			return nil, fmt.Errorf("create index db: %w", err)
+		}
+	}
+
+	idx := &Index{db: db, store: st}
+	if err := idx.Sync(); err != nil {
+		_ = db.Close()
+		removeDBFiles(dbPath)
+		db, err2 := createFreshDB(dbPath)
+		if err2 != nil {
+			return nil, fmt.Errorf("rebuild index db: %w", err2)
+		}
+		idx.db = db
+		if err2 := idx.Sync(); err2 != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sync rebuilt index: %w", err2)
+		}
+	}
+	return idx, nil
+}
+
+// Close closes the underlying SQLite connection.
+func (idx *Index) Close() error {
+	if idx.db == nil {
+		return nil
+	}
+	return idx.db.Close()
+}
+
+func openAndVerify(dbPath string) (*sql.DB, error) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return nil, err
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if version != schemaVersion {
+		_ = db.Close()
+		return nil, fmt.Errorf("schema version mismatch: got %d, want %d", version, schemaVersion)
+	}
+	var check string
+	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil || check != "ok" {
+		_ = db.Close()
+		return nil, fmt.Errorf("integrity check failed: %v (%s)", err, check)
+	}
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func createFreshDB(dbPath string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(schemaSQL); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+func removeDBFiles(dbPath string) {
+	_ = os.Remove(dbPath)
+	_ = os.Remove(dbPath + "-wal")
+	_ = os.Remove(dbPath + "-shm")
+}
+
+// Sync incrementally updates the SQLite index from .keel/ YAML files.
+func (idx *Index) Sync() error {
+	files, err := idx.store.ScanEntityFiles()
+	if err != nil {
+		return err
+	}
+
+	type cachedFile struct {
+		mtimeNS  int64
+		sha256   string
+		entityID string
+	}
+	existing := make(map[string]cachedFile)
+	rows, err := idx.db.Query("SELECT path, mtime_ns, sha256, entity_id FROM file_state")
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var p, h, eid string
+		var m int64
+		if err := rows.Scan(&p, &m, &h, &eid); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		existing[p] = cachedFile{mtimeNS: m, sha256: h, entityID: eid}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	seen := make(map[string]bool, len(files))
+	for i := range files {
+		f := &files[i]
+		seen[f.RelPath] = true
+
+		if prev, ok := existing[f.RelPath]; ok && prev.mtimeNS == f.MtimeNS {
+			continue
+		}
+		if err := f.ReadAndHash(); err != nil {
+			return fmt.Errorf("read %s: %w", f.RelPath, err)
+		}
+		if prev, ok := existing[f.RelPath]; ok && prev.sha256 == f.SHA256 {
+			if _, err := tx.Exec("UPDATE file_state SET mtime_ns = ? WHERE path = ?", f.MtimeNS, f.RelPath); err != nil {
+				return err
+			}
+			continue
+		}
+
+		row, err := parseEntityRow(f)
+		if err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec(`
+			INSERT INTO entities (id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET
+				type=excluded.type, status=excluded.status, meta=excluded.meta,
+				system=excluded.system, title=excluded.title, body=excluded.body,
+				avoid=excluded.avoid, yaml_path=excluded.yaml_path,
+				created_at=excluded.created_at, updated_at=excluded.updated_at
+		`, row.ID, row.Type, row.Status, row.Meta, row.System, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", row.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("INSERT INTO entities_fts (id, type, title, body, avoid) VALUES (?, ?, ?, ?, ?)",
+			row.ID, row.Type, row.Title, row.Body, row.Avoid); err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec(`
+			INSERT INTO file_state (path, mtime_ns, sha256, entity_id)
+			VALUES (?, ?, ?, ?)
+			ON CONFLICT(path) DO UPDATE SET
+				mtime_ns=excluded.mtime_ns, sha256=excluded.sha256, entity_id=excluded.entity_id
+		`, f.RelPath, f.MtimeNS, f.SHA256, row.ID); err != nil {
+			return err
+		}
+	}
+
+	for path, prev := range existing {
+		if seen[path] {
+			continue
+		}
+		if _, err := tx.Exec("DELETE FROM entities WHERE id = ?", prev.entityID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", prev.entityID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec("DELETE FROM file_state WHERE path = ?", path); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
+	switch f.Type {
+	case model.TypeTerm:
+		t, err := store.LoadTermFile(f.Path)
+		if err != nil {
+			return EntityRow{}, err
+		}
+		return EntityRow{
+			ID:        t.ID,
+			Type:      string(model.TypeTerm),
+			Status:    "active",
+			Meta:      "",
+			System:    t.System,
+			Title:     t.Name,
+			Body:      t.Definition,
+			Avoid:     strings.Join(t.Avoid, ", "),
+			YAMLPath:  f.RelPath,
+			CreatedAt: t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt: t.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		}, nil
+	default:
+		return EntityRow{}, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
+	}
+}
+
+// List returns entities matching filter up to filter.Limit, along with the total matching count.
+func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
+	var where []string
+	var args []any
+
+	if filter.Type != "" {
+		where = append(where, "type = ?")
+		args = append(args, filter.Type)
+	}
+	if filter.System != "" {
+		where = append(where, "system = ?")
+		args = append(args, filter.System)
+	}
+
+	whereClause := ""
+	if len(where) > 0 {
+		whereClause = "WHERE " + strings.Join(where, " AND ")
+	}
+
+	var total int
+	if err := idx.db.QueryRow("SELECT COUNT(*) FROM entities "+whereClause, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	queryArgs := append(append([]any{}, args...), limit)
+	rows, err := idx.db.Query(`
+		SELECT id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
+		FROM entities `+whereClause+`
+		ORDER BY created_at ASC, id ASC
+		LIMIT ?
+	`, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []EntityRow
+	for rows.Next() {
+		var r EntityRow
+		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		out = append(out, r)
+	}
+	return out, total, rows.Err()
+}
+
+// Resolve looks up an entity by exact ID or (for Terms) case-insensitive canonical name.
+func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
+	var r EntityRow
+	err := idx.db.QueryRow(`
+		SELECT id, type, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
+		FROM entities
+		WHERE id = ? OR (type = 'term' AND LOWER(title) = LOWER(?))
+		LIMIT 1
+	`, idOrName, idOrName).Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt)
+	if err == nil {
+		return r, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return EntityRow{}, err
+	}
+
+	suggestions := idx.suggestSimilar(idOrName, 3)
+	return EntityRow{}, &NotFoundError{Query: idOrName, Suggestions: suggestions}
+}
+
+// Search queries FTS5 over titles, bodies, and term.avoid[] synonyms.
+func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, error) {
+	ftsQuery := buildFTSQuery(query)
+	if ftsQuery == "" {
+		return nil, 0, nil
+	}
+
+	var where []string
+	var args []any
+	where = append(where, "entities_fts MATCH ?")
+	args = append(args, ftsQuery)
+
+	if filter.Type != "" {
+		where = append(where, "e.type = ?")
+		args = append(args, filter.Type)
+	}
+	if filter.System != "" {
+		where = append(where, "e.system = ?")
+		args = append(args, filter.System)
+	}
+	whereClause := "WHERE " + strings.Join(where, " AND ")
+
+	var total int
+	if err := idx.db.QueryRow(`
+		SELECT COUNT(*)
+		FROM entities_fts
+		JOIN entities e ON e.id = entities_fts.id
+		`+whereClause, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	queryArgs := append(append([]any{}, args...), limit)
+	rows, err := idx.db.Query(`
+		SELECT e.id, e.type, e.status, e.meta, e.system, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		FROM entities_fts
+		JOIN entities e ON e.id = entities_fts.id
+		`+whereClause+`
+		ORDER BY bm25(entities_fts), e.created_at ASC
+		LIMIT ?
+	`, queryArgs...)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	qLower := strings.ToLower(strings.TrimSpace(query))
+	var out []SearchResult
+	for rows.Next() {
+		var r EntityRow
+		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, 0, err
+		}
+		matchedAvoid := ""
+		if r.Avoid != "" {
+			for _, syn := range strings.Split(r.Avoid, ",") {
+				s := strings.TrimSpace(syn)
+				if s != "" && strings.Contains(strings.ToLower(s), qLower) {
+					matchedAvoid = s
+					break
+				}
+			}
+		}
+		out = append(out, SearchResult{EntityRow: r, MatchedAvoid: matchedAvoid})
+	}
+	return out, total, rows.Err()
+}
+
+func buildFTSQuery(raw string) string {
+	fields := strings.Fields(raw)
+	if len(fields) == 0 {
+		return ""
+	}
+	quoted := make([]string, 0, len(fields))
+	for _, f := range fields {
+		clean := strings.ReplaceAll(f, `"`, `""`)
+		quoted = append(quoted, `"`+clean+`"`)
+	}
+	return strings.Join(quoted, " ")
+}
+
+func (idx *Index) suggestSimilar(query string, max int) []string {
+	rows, err := idx.db.Query("SELECT id, type, title FROM entities")
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = rows.Close() }()
+
+	type candidate struct {
+		label string
+		dist  int
+	}
+	qLower := strings.ToLower(query)
+	var candidates []candidate
+
+	for rows.Next() {
+		var id, etype, title string
+		if err := rows.Scan(&id, &etype, &title); err != nil {
+			continue
+		}
+		dID := levenshtein(qLower, strings.ToLower(id))
+		best := dID
+		if etype == string(model.TypeTerm) {
+			if dTitle := levenshtein(qLower, strings.ToLower(title)); dTitle < best {
+				best = dTitle
+			}
+		}
+		candidates = append(candidates, candidate{label: id, dist: best})
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].dist != candidates[j].dist {
+			return candidates[i].dist < candidates[j].dist
+		}
+		return candidates[i].label < candidates[j].label
+	})
+
+	var out []string
+	for _, c := range candidates {
+		if len(out) >= max {
+			break
+		}
+		out = append(out, c.label)
+	}
+	return out
+}
+
+func levenshtein(a, b string) int {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) == 0 {
+		return len(rb)
+	}
+	if len(rb) == 0 {
+		return len(ra)
+	}
+	prev := make([]int, len(rb)+1)
+	curr := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		curr[0] = i
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			curr[j] = min(curr[j-1]+1, prev[j]+1, prev[j-1]+cost)
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(rb)]
+}

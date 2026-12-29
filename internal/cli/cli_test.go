@@ -3,8 +3,10 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/favetelinguis/keel/internal/cli"
 )
@@ -28,12 +30,29 @@ func initGitRepo(t *testing.T) string {
 
 func execCLI(t *testing.T, workDir string, args ...string) cliResult {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
-	opts := cli.Options{
-		Stdin:   bytes.NewReader(nil),
-		Stdout:  &stdout,
-		Stderr:  &stderr,
+	return execCLIWithInput(t, workDir, nil, args...)
+}
+
+func execCLIWithInput(t *testing.T, workDir string, stdin io.Reader, args ...string) cliResult {
+	t.Helper()
+	return execCLICustom(t, cli.Options{
+		Stdin:   stdin,
 		WorkDir: workDir,
+	}, args...)
+}
+
+func execCLICustom(t *testing.T, opts cli.Options, args ...string) cliResult {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	if opts.Stdin == nil {
+		opts.Stdin = bytes.NewReader(nil)
+	}
+	opts.Stdout = &stdout
+	opts.Stderr = &stderr
+	if opts.Clock == nil {
+		opts.Clock = func() time.Time {
+			return time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC)
+		}
 	}
 	cmd := cli.NewRootCommand(opts)
 	cmd.SetArgs(args)
