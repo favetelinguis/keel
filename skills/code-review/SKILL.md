@@ -30,7 +30,11 @@ Look for the originating spec, in this order:
 
 ### 3. Identify the standards sources
 
-Generate the review **Context Packet** with `keel context --review` and check impacted **Requirements** with `keel affected` (passing the changed files/symbols from the diff). These provide the authoritative **Requirements**, **Terms**, and **ADRs** for the changed area. Also check `CONTRIBUTING.md` if it exists.
+Assemble the authoritative **Requirements**, **Terms**, and **ADRs** for the diff:
+
+1. Run `keel context --review` for active review standards and invariants.
+2. Run `keel affected --base "$(git merge-base <fixed-point> HEAD)"` to list all active **Requirements** impacted by tracked changes (including `verification: automated`), and `keel context --for <changed-files>` (including untracked files) to load their full rules, parent **ADRs**, and referenced **Terms**—use `keel show <id>` for any affected **Requirement** compressed by the token budget.
+3. Also check `CONTRIBUTING.md` if it exists.
 
 On top of whatever the repo documents, the Standards axis always carries the **smell baseline** below: a fixed set of Fowler code smells (_Refactoring_, ch.3) that applies even when a repo documents nothing. Two rules bind it:
 
@@ -59,8 +63,8 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 **Standards sub-agent prompt** should include:
 
 - Both diff commands and the commit list.
-- The `keel context --review` Context Packet and `keel affected` output from step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
-- The brief: "Report, per file/hunk where relevant, (a) every place the diff violates a `keel` **Requirement**, **ADR**, or documented standard: cite the entity ID and rule; and (b) any baseline smell you spot: name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches can be hard, but baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
+- The `keel` **Context Packets** (`--review` and `--for <changed-files>`), `keel affected` output, and any `keel show` output from step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
+- The brief: "Report, per file/hunk where relevant: (a) every place the diff violates a `keel` **Requirement**, **ADR**, or documented standard—cite the entity ID and rule; (b) **knowledge drift**: every affected **Requirement** whose `flow`, `must`, `dont`, or anchors no longer match intentional behaviour in the diff, and any accepted **ADR** whose decision the diff contradicts (needing a superseding **ADR**); and (c) any baseline smell you spot—name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches and stale records can be hard, baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
 
