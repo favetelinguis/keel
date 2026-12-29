@@ -296,18 +296,18 @@ func TestIssueDescriptionCapAndFilters(t *testing.T) {
 	dir := initGitRepo(t)
 	assertExitCode(t, execCLI(t, dir, "init"), 0)
 
-	// 16 KB description succeeds via apply -f -.
-	desc16KB := strings.Repeat("a", 16*1024)
-	okYAML := "id: ISS-20260405-b101\ntype: issue\nkind: feature\ntitle: Full spec storage\nstatus: open\ntriage: ready-for-agent\nlabels:\n  - spec\n  - backend\ndescription: " + desc16KB + "\n"
+	// 32 KB description succeeds via apply -f -.
+	desc32KB := strings.Repeat("a", 32*1024)
+	okYAML := "id: ISS-20260405-b101\ntype: issue\nkind: feature\ntitle: Full spec storage\nstatus: open\ntriage: ready-for-agent\nlabels:\n  - spec\n  - backend\ndescription: " + desc32KB + "\n"
 	assertExitCode(t, execCLIWithInput(t, dir, strings.NewReader(okYAML), "apply", "-f", "-"), 0)
 
-	// >16 KB description is rejected.
-	descTooBig := strings.Repeat("b", 16*1024+1)
+	// >32 KB description is rejected.
+	descTooBig := strings.Repeat("b", 32*1024+1)
 	badYAML := "id: ISS-20260405-b102\ntype: issue\nkind: feature\ntitle: Oversized spec\nstatus: open\ntriage: needs-triage\ndescription: " + descTooBig + "\n"
 	badRes := execCLIWithInput(t, dir, strings.NewReader(badYAML), "apply", "-f", "-")
 	assertExitCode(t, badRes, 1)
-	if !strings.Contains(badRes.Stderr, "16384") {
-		t.Fatalf("expected 16KB cap error, got:\n%s", badRes.Stderr)
+	if !strings.Contains(badRes.Stderr, "32768") {
+		t.Fatalf("expected 32KB cap error, got:\n%s", badRes.Stderr)
 	}
 
 	// Create a second issue with different status, triage, and label.

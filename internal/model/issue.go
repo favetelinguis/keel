@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// MaxIssueDescriptionBytes is the maximum allowed byte length for Issue.Description (16 KB).
-const MaxIssueDescriptionBytes = 16 * 1024
+// MaxIssueDescriptionBytes is the maximum allowed byte length for Issue.Description (32 KB).
+const MaxIssueDescriptionBytes = 32 * 1024
 
 // ValidIssueKinds lists all allowed Issue.Kind values.
 var ValidIssueKinds = []string{"epic", "feature", "bug", "task", "chore", "spike"}

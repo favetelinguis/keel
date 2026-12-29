@@ -1,11 +1,11 @@
 ---
 name: writing-for-agents
-description: "Before creating or editing any SKILL.md, AGENTS.md, or CLAUDE.md: rules for context pointers, information hierarchy, leading words, and pruning."
+description: "Before creating or editing any SKILL.md, AGENTS.md, CLAUDE.md, or .keel/ knowledge record (term, adr, req): rules for context pointers, information hierarchy, leading words, and pruning."
 ---
 
-Reference for writing any document an agent consumes: a skill, an `AGENTS.md` / `CLAUDE.md`, a doc reached by a pointer. The packaging differs; the writing does not: the same levers make each one predictable, since the agent takes the same _process_ every run rather than producing the same output.
+Reference for writing any document an agent consumes: a skill, an `AGENTS.md` / `CLAUDE.md`, a `.keel/` knowledge record, or a doc reached by a pointer. The packaging differs; the writing does not: the same levers make each one predictable, since the agent takes the same _process_ every run rather than producing the same output.
 
-When the document you're writing is a skill, read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for frontmatter, invocation choice, and router skills.
+When the document you're writing is a skill, read [`SKILL-MECHANICS.md`](SKILL-MECHANICS.md) for frontmatter, invocation choice, and router skills. When writing `.keel/` knowledge records (`term`, `adr`, `req`), read [`KEEL-RECORDS.md`](KEEL-RECORDS.md).
 
 ## Context pointers
 

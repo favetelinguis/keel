@@ -68,7 +68,7 @@ At the boundary between two phases you have five options: **Continue**, **`/clea
 - **`/prototype`**: a small throwaway program that answers one design question (logic or UI), captured on a `prototype/<name>` branch and linked from the `keel` issue.
 - **`/research`**: delegate primary-source reading legwork to a background agent, attaching cited findings as a `keel` issue comment with `sources[]`.
 - **`/wait-what`**: re-pitch the last message in plain English using the project's `keel` domain **Terms**.
-- **`/writing-for-agents`**: reference for writing skills and `AGENTS.md`.
+- **`/writing-for-agents`**: reference for writing skills, `AGENTS.md`, and `.keel/` knowledge records.
 
 ## Precondition
 

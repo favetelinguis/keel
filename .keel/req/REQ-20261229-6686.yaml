@@ -1,14 +1,15 @@
 id: REQ-20261229-6686
 type: req
-title: Apply writing-for-agents to embedded skills and steering templates
+title: Apply writing-for-agents to skills, steering templates, and keel knowledge records
 status: active
 level: invariant
 verification: review
 derived_from:
   - ADR-20261229-94a2
-summary: Apply the writing-for-agents discipline whenever creating or editing embedded skills or the AGENTS.md steering template, keeping steering concise and free of stale CLI caches.
+summary: Apply writing-for-agents whenever creating or editing embedded skills, AGENTS-STEERING.md, or .keel/ knowledge records (term, adr, req) so agent-consumed docs stay concise and free of stale caches.
 must:
-  - Consult skills/writing-for-agents/SKILL.md before editing skills/** or templates/AGENTS-STEERING.md
+  - Consult skills/writing-for-agents/SKILL.md before editing skills/**, templates/AGENTS-STEERING.md, or .keel/ knowledge records
+  - Follow skills/writing-for-agents/KEEL-RECORDS.md when writing Term, ADR, and Requirement prose
   - Keep AGENTS-STEERING.md free of CLI flag caches that duplicate keel --help
   - Sync .agents/skills/ and AGENTS.md via keel install --force after editing skills/ or templates/
 dont:
@@ -18,7 +19,9 @@ scope:
   - templates/**
 implemented_by:
   - path: skills/writing-for-agents/SKILL.md
-    how: Canonical style guide for embedded skills and AGENTS-STEERING.md
+    how: Canonical style guide for embedded skills, AGENTS-STEERING.md, and .keel/ knowledge records
+  - path: skills/writing-for-agents/KEEL-RECORDS.md
+    how: Disclosed writing-for-agents rules for Term, ADR, Requirement, and issue criteria prose
 verified_by:
   - path: internal/cli/install_test.go
     how: Validates embedded skill CLI snippets and skills/ to .agents/skills/ parity

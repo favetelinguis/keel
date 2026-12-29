@@ -67,7 +67,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 					System:      system,
 					Labels:      cleanStrings(labels),
 					Parent:      strings.TrimSpace(parent),
-					Description: "Problem statement and implementation notes (<=16 KB).",
+					Description: "Problem statement and implementation notes (<=32 KB).",
 					AcceptanceCriteria: []model.AcceptanceCriterion{
 						{Text: "First verifiable acceptance criterion", Done: false},
 					},
