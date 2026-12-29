@@ -24,7 +24,7 @@ Before going further, confirm the fixed point resolves (`git rev-parse <fixed-po
 
 Look for the originating spec, in this order:
 
-1. `keel` **Issue** references in the commit messages (e.g. `iss-XXXX`), fetched via `keel show <id>` and `keel context --for <id>`.
+1. `keel` **Issue** references in the commit messages (e.g. `ISS-YYYYMMDD-xxxx`), fetched via `keel show <id>` and `keel context --issue <id>`.
 2. A path or `keel` ID the user passed as an argument.
 3. If nothing is found, ask the user where the spec or **Issue** is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
 

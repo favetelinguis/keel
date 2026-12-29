@@ -11,7 +11,7 @@ Start the document with the date and time you wrote it, and tell the next agent 
 
 Include a "suggested skills" section in the document, naming which skills the next agent should call the Skill tool for.
 
-Do not duplicate content already captured in other artifacts (`keel` **Issues**, **ADRs**, **Terms**, **Requirements**, specs, commits, diffs). Reference `keel` entities by ID (so the next agent can run `keel show <id>` or `keel context --for <id>`) and other artifacts by path or URL instead.
+Do not duplicate content already captured in other artifacts (`keel` **Issues**, **ADRs**, **Terms**, **Requirements**, specs, commits, diffs). Reference `keel` entities by ID (so the next agent can run `keel show <id>` or `keel context --issue <id>`) and other artifacts by path or URL instead.
 
 Redact any sensitive information, such as API keys, passwords, or personally identifiable information.
 

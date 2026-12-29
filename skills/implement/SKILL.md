@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-If the user passes a ticket reference, fetch it with `keel show <id>` and load its Context Packet with `keel context --for <id>` (to get the relevant **Issues**, **Terms**, **ADRs**, and **Requirements**) and state its title before starting. If the reference is ambiguous, ask.
+If the user passes a ticket reference, fetch it with `keel show <id>` and load its Context Packet with `keel context --issue <id>` (to get the relevant **Terms**, **ADRs**, and **Requirements**) and state its title before starting. If the reference is ambiguous, ask.
 
 Call the Skill tool with "tdd" where possible, at pre-agreed seams.
 

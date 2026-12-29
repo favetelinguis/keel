@@ -34,7 +34,7 @@ Use this template for writing the PR body:
 
 ## Sections
 
-Skip all preambles and keep prose brief. Use the project's domain language from `keel` **Terms** (`keel list --type term` or `keel context --for <id>`).
+Skip all preambles and keep prose brief. Use the project's domain language from `keel` **Terms** (`keel list --type term` or `keel context --issue <id>`).
 
 ### Summary
 

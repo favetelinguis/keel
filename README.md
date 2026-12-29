@@ -156,11 +156,11 @@ keel list --tsv | \
 # Triage & claim open issues (shows bucket, new-activity counts, and unblock leverage)
 keel triage --tsv | \
   fzf --delimiter='\t' --with-nth='[{4}] {6}' \
-      --header='Enter: edit | Ctrl-X: claim | Ctrl-P: context packet' \
+      --header='Enter: edit | Alt-X: claim | Alt-P: context packet' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap' \
-      --bind "ctrl-x:execute-silent(keel update {1} --claim --actor \"$USER\")+reload(keel triage --tsv)" \
-      --bind 'ctrl-p:preview(keel context --issue {1})' \
+      --bind "alt-x:execute-silent(keel update {1} --claim --actor \"$USER\")+reload(keel triage --tsv)" \
+      --bind 'alt-p:preview(keel context --issue {1})' \
       --bind 'enter:become(keel edit {1})'
 
 # Inspect active Requirements affected by your current Git diff
@@ -170,12 +170,12 @@ keel affected --tsv | \
       --preview-window='right:60%:wrap' \
       --bind 'enter:become(keel edit {1})'
 
-# Preview a Context Packet for any tracked file (Ctrl-R: --review invariants, Enter: edit file)
+# Preview a Context Packet for any tracked file (Alt-R: --review invariants, Enter: edit file)
 git ls-files | \
-  fzf --header='Enter: edit file | Ctrl-R: --review invariants' \
+  fzf --header='Enter: edit file | Alt-R: --review invariants' \
       --preview 'keel context --for {}' \
       --preview-window='right:65%:wrap' \
-      --bind 'ctrl-r:preview(keel context --for {} --review)' \
+      --bind 'alt-r:preview(keel context --for {} --review)' \
       --bind 'enter:become(${EDITOR:-vi} {})'
 
 # Pick any record by title and print its ID (pipe to wl-copy / pbcopy or command substitution)

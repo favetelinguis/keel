@@ -7,7 +7,7 @@ description: Diagnosis loop for hard bugs and performance regressions. Use when 
 
 A discipline for hard bugs. Skip phases only when explicitly justified.
 
-When exploring the codebase, load the relevant **Context Packet** with `keel context --for <id-or-path>` (or inspect **Terms** and **ADRs** via `keel list --type term` and `keel list --type adr`) to get a clear mental model of the relevant modules, and check **ADRs** and **Requirements** in the area you're touching.
+When exploring the codebase, load the relevant **Context Packet** with `keel context --for <path>` or `keel context --issue <id>` (or inspect **Terms** and **ADRs** via `keel list --type term` and `keel list --type adr`) to get a clear mental model of the relevant modules, and check **ADRs** and **Requirements** in the area you're touching.
 
 ## Redact
 
