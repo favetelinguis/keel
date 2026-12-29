@@ -1,0 +1,35 @@
+id: REQ-20261229-a4a1
+type: req
+title: Store Verification Suite and Two-Layer ADR Immutability
+status: active
+level: system
+verification: automated
+derived_from:
+  - ADR-20261229-4680
+  - ADR-20261229-498f
+summary: Mechanically verify **Store** integrity, two-layer **ADR** **Seal** immutability, **Requirement** file/symbol anchors, and policy rules via keel check.
+flow:
+  - Layer 1 verifies every accepted ADR canonical YAML matches its embedded SHA-256 Seal
+  - Layer 2 diffs accepted ADRs against Git merge-base(HEAD, default_branch) to block edits, re-sealing, or deletion
+  - 'Disk checker verifies Requirement scope globs, file paths, and optional Go #symbol anchors exist'
+must:
+  - Fail keel check with actionable diagnostics on any tampered Seal, deleted accepted ADR, or broken anchor
+  - Warn when an active Requirement derives from a superseded ADR
+dont:
+  - Allow silent modification or deletion of accepted ADRs once merged to the default branch
+scope:
+  - internal/check/**
+implemented_by:
+  - path: internal/check/check.go
+    how: Orchestrates store integrity, seal, anchor, and policy checks
+  - path: internal/check/adr_git.go
+    how: Layer 2 Git base-ref immutability enforcement for accepted ADRs
+  - path: internal/check/req_disk.go
+    how: Filesystem and Go symbol verification for Requirement anchors
+verified_by:
+  - path: internal/cli/check_test.go
+    how: End-to-end keel check and Git ADR immutability tests
+  - path: internal/check/symbol_test.go
+    how: Go AST symbol anchor verification tests
+created_at: 2026-12-29T19:52:02Z
+updated_at: 2026-12-29T19:52:02Z

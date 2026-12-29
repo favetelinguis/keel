@@ -1,0 +1,150 @@
+# Keel
+
+**Keel** is a Git-native, single-binary Go CLI (`CGO_ENABLED=0`) that unifies issue tracking, dependency-graph triage, and a typed, mechanically verified repository knowledge base.
+
+It stores every record as its own canonical YAML file under `.keel/`, maintains an ephemeral gitignored SQLite FTS5 **Index** (`.keel/index.db`) rebuilt incrementally on every CLI run, and ships with embedded engineering skills and `AGENTS.md` steering.
+
+---
+
+## Why Keel Exists
+
+Modern repositories — especially those developed with coding agents and parallel Git worktrees — hit four recurring failure modes:
+
+1. **Markdown drift**: Glossaries (`GLOSSARY.md`), `docs/adr/`, `CODING_STANDARDS.md`, and `.out-of-scope/` silently rot. ADRs get edited after acceptance, standards point to deleted files, and terminology diverges across prose and code.
+2. **JSONL worktree conflicts**: Single-file JSONL issue trackers collide across parallel `wt` worktrees, produce unreadable multiline diffs, and force fragile `pre-start`/`post-merge` sync hooks to keep SQLite and JSONL aligned.
+3. **Scattered tools**: Work tracking, architectural decisions, domain vocabulary, review standards, and agent skills live in five disconnected places with no shared graph or verification gate.
+4. **Small-model context overload**: Dumping entire `docs/` trees into prompts wastes context window and degrades reasoning. Agents need a single, deterministic, token-budgeted **Context Packet** containing only the relevant **Requirements**, parent **ADRs**, and referenced **Terms** for the files or issue at hand.
+
+Keel solves all four with one static binary, zero sync commands, and mechanical verification via `keel check`.
+
+---
+
+## The 4-Layer Documentation Philosophy
+
+Keel is intentionally scoped to **four typed entities** (`issue`, `term`, `adr`, `req`) rather than becoming a sprawling wiki:
+
+| Layer | Location | What lives here | How it stays honest |
+|---|---|---|---|
+| **1. Typed Knowledge & Work** | `.keel/` (`issue`, `term`, `adr`, `req`) | Priority-free issues, canonical domain terms (`avoid[]` synonyms), immutable sealed ADRs, and code-anchored requirements | `keel check` verifies SHA-256 ADR seals, Git base-ref immutability, file/symbol anchors, and glossary hygiene |
+| **2. Procedural Workflows** | `.agents/skills/` | Runbooks, engineering workflows, and tool recipes (installed via `keel install`) | Embedded in the `keel` binary and updated idempotently |
+| **3. Mechanical Rules** | Linters & CI (`golangci-lint`, tests) | Formatting, import boundaries, type safety, and style rules | Enforced automatically on every build and commit |
+| **4. Human Orientation** | Root `README.md` + `AGENTS.md` | Project overview, quickstart, and a marker-fenced `keel` steering block | Zero internal Markdown docs (`docs/`, `GLOSSARY.md`, `.out-of-scope/`) |
+
+---
+
+## Installation & Quickstart
+
+### Build / Install
+
+Keel uses pure-Go SQLite (`modernc.org/sqlite`) and compiles as a static binary with no C toolchain:
+
+```bash
+CGO_ENABLED=0 go install ./cmd/keel
+# or build locally:
+CGO_ENABLED=0 go build -o keel ./cmd/keel
+```
+
+### Initialize a Repository
+
+```bash
+# 1. Create the .keel/ store (config.yaml, policy.yaml, .gitignore for index.db)
+keel init
+
+# 2. Install embedded engineering skills (.agents/skills/) and the marker-fenced
+#    AGENTS.md steering block (use --global for ~/.agents/skills/ or --no-agents-md)
+keel install
+```
+
+### Create Your First Records
+
+```bash
+# Define a canonical domain Term with avoided synonyms
+keel new term "Frontier" \
+  -d "Open, unblocked, unassigned **Issue** records eligible to be worked next." \
+  --avoid "backlog" --avoid "priority queue"
+
+# Draft and seal an immutable ADR
+keel new adr "Use per-entity YAML with ephemeral SQLite index" \
+  -d "Store one YAML file per record under .keel/ and rebuild .keel/index.db incrementally." \
+  --option "Single JSONL file:Merge conflicts across parallel worktrees" \
+  --consequence "Zero sync hooks and clean multiline Git diffs"
+keel update <ADR-ID> --accept
+
+# Anchor a living Requirement to source files and tests
+keel new req "Incremental SQLite FTS5 Index" \
+  --level system \
+  --derived-from <ADR-ID> \
+  --scope "internal/index/**" \
+  --implemented-by "internal/index/index.go|Rebuilds FTS5 cache from file mtimes and hashes" \
+  --verified-by "internal/cli/term_test.go|Synonym-aware FTS5 search tests"
+
+# Track a priority-free Issue sequenced by Triage State and blocking DAG
+keel new issue "Add symbol anchor verification" --triage ready-for-agent
+
+# Verify store integrity, ADR seals, and requirement anchors
+keel check
+```
+
+---
+
+## CLI Overview
+
+### Setup & Verification
+- `keel init [--install]` — Initialize `.keel/` in the current repository.
+- `keel install [--global] [--force] [--no-agents-md]` — Install embedded skills and maintain the `<!-- keel:begin -->` ... `<!-- keel:end -->` block in `AGENTS.md`.
+- `keel check [--base <ref>] [--json]` — Verify YAML schema, Layer 1 SHA-256 ADR seals, Layer 2 Git base-ref ADR immutability, Requirement file/Go-symbol anchors, and glossary/policy rules.
+- `keel affected [--base <ref>]` — List active Requirements affected by current Git diff changes.
+
+### Knowledge & Context Packets
+- `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
+- `keel context --issue <id>` / `--system <name>` / `--diff` — Assemble a Context Packet for an issue, subsystem, or Git diff.
+- `keel search <query>` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
+- `keel show <id|term-name>` — Inspect any record by ID or canonical Term name.
+- `keel list [--type issue|term|adr|req] [--tsv]` — List records (with `--tsv` for scripting and `fzf`).
+
+### Work Tracking & Dependency-Graph Triage
+- `keel new <issue|term|adr|req>` — Create a new record (supports `--edit` and `--template`).
+- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) or update/seal a draft ADR (`--accept`).
+- `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
+- `keel ready` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
+- `keel triage` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.
+- `keel plan` — Group open work into parallel execution tracks, blocked chains, or epic rollups.
+
+### Editing
+- `keel edit <id>` — Open a record in `$EDITOR` with `visudo`-style validation on save (re-prompts on schema or policy errors).
+- `keel apply <file|->` — Create or update a record from canonical YAML via file or stdin.
+
+---
+
+## Copy-Paste `fzf` + `$EDITOR` Recipes
+
+Keel's `--tsv` output is designed to pipe cleanly into `fzf` and `$EDITOR`:
+
+```bash
+# Browse and preview any record, then open it in $EDITOR via `keel edit`
+keel list --tsv | \
+  fzf --delimiter='\t' --with-nth=1,2,3,4 \
+      --preview 'keel show {1}' \
+      --preview-window='right:60%:wrap' | \
+  cut -f1 | xargs -r keel edit
+
+# Pick an actionable Frontier issue and claim it
+keel ready --tsv | \
+  fzf --delimiter='\t' --preview 'keel show {1}' | \
+  cut -f1 | xargs -r -I{} keel update {} --claim --actor "$USER"
+
+# Search across all records (including avoided Term synonyms) and inspect
+keel search "${1:-index}" --tsv | \
+  fzf --delimiter='\t' --preview 'keel show {1}' | \
+  cut -f1 | xargs -r keel show
+
+# Preview a Context Packet for any tracked file in the repo
+git ls-files | \
+  fzf --preview 'keel context --for {}' --preview-window='right:65%:wrap'
+```
+
+---
+
+## License & Credits
+
+See `NOTICE` and `skills/pr/CREDITS.md` for MIT attribution of the adapted engineering skills.

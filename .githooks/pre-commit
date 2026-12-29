@@ -14,3 +14,5 @@ if [[ ${#staged_go_files[@]} -gt 0 ]]; then
   golangci-lint run --new-from-rev=HEAD "${staged_go_pkgs[@]}"
   CGO_ENABLED=0 go build ./...
 fi
+
+go run ./cmd/keel check

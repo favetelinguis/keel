@@ -1,0 +1,18 @@
+id: ADR-20261229-067c
+type: adr
+title: Four-entity Store scoped away from agent skills and linters
+status: accepted
+decision: Restrict .keel/ to four typed entities (issue, term, adr, req) and keep procedural runbooks, operational recipes, and tooling gotchas in project-local .agents/skills/, mechanical rules in executable linters, and minimal orientation in AGENTS.md.
+options:
+  - name: Seven-entity all-in-one KB (+ brief, gotcha, source)
+    rationale: Overlaps with .agents/skills/ (which coding agents are natively trained to discover and load progressively), risks turning brief into an unstructured prose dumping ground, and splits where agents look for workflows.
+  - name: Keep CODING_STANDARDS.md and .out-of-scope/*.md as separate Markdown files
+    rationale: Preserves drift between glossary vocabulary, review standards, and rejected work instead of verifying and querying them in one graph.
+consequences:
+  - 'req absorbs both high-level system implementation flows (previously stuffed into ADRs) and review-time standards (verification: review), with code-level traps stored in req.dont[] and citations in inline sources[].'
+  - 'Rejected enhancements live as closed issue records with triage: wontfix, eliminating .out-of-scope/*.md.'
+  - keel stays complementary to the agent harness rather than duplicating skills or linters.
+accepted_at: 2026-12-29T19:51:33Z
+seal: sha256:09aecd0d43c72788ebd46a3a4a880138c9ca99dda56eb7a7fb5c722a694e1eb4
+created_at: 2026-12-29T19:51:33Z
+updated_at: 2026-12-29T19:51:33Z

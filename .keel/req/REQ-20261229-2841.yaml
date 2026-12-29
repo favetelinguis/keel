@@ -1,0 +1,37 @@
+id: REQ-20261229-2841
+type: req
+title: Issue Frontier, Triage State, and Dependency Graph
+status: active
+level: system
+verification: automated
+derived_from:
+  - ADR-20261229-c63f
+summary: Sequence open **Issue** records strictly by blocking DAG, **Frontier** eligibility, and oldest-first creation time using a mutually exclusive **Triage State** enum without numeric P0..P4 rankings.
+flow:
+  - Index loads open Issues and blocking edges into an in-memory DAG
+  - Frontier selects open, unblocked, unassigned Issues ordered oldest-first by created_at
+  - Triage partitions Issues into attention buckets and computes unblock counts and critical-path depth
+must:
+  - Enforce mutually exclusive Triage State values and reject conflicting states
+  - Prevent closing an Issue while open blockers or unchecked acceptance criteria remain unless overridden
+dont:
+  - Introduce numeric priorities (P0..P4) or heuristic ranking scores
+scope:
+  - internal/graph/**
+  - internal/cli/ready.go
+  - internal/cli/triage.go
+  - internal/cli/plan.go
+implemented_by:
+  - path: internal/graph/graph.go
+    how: Blocking DAG, cycle detection, and oldest-first frontier computation
+  - path: internal/graph/triage.go
+    how: Four triage attention buckets and next highest-leverage item
+  - path: internal/graph/plan.go
+    how: Parallel execution tracks, blocked chains, and epic rollups
+verified_by:
+  - path: internal/cli/dag_test.go
+    how: Blocking DAG, frontier, triage, and plan integration tests
+  - path: internal/cli/issue_test.go
+    how: Issue lifecycle and triage state validation tests
+created_at: 2026-12-29T19:52:02Z
+updated_at: 2026-12-29T19:52:02Z
