@@ -1,0 +1,203 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/favetelinguis/keel/internal/model"
+)
+
+// ErrNotInitialized is returned when .keel/ does not exist in the repository.
+var ErrNotInitialized = errors.New(".keel store not initialized (run `keel init`)")
+
+// Store manages canonical YAML persistence under .keel/.
+type Store struct {
+	rootDir string
+	dir     string
+}
+
+// Open opens an existing .keel/ store at repoRoot.
+func Open(repoRoot string) (*Store, error) {
+	dir := filepath.Join(repoRoot, DirName)
+	info, err := os.Stat(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, ErrNotInitialized
+		}
+		return nil, fmt.Errorf("stat %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("%s is not a directory", dir)
+	}
+	return &Store{rootDir: repoRoot, dir: dir}, nil
+}
+
+// RootDir returns the repository root directory.
+func (s *Store) RootDir() string {
+	return s.rootDir
+}
+
+// Dir returns the .keel/ directory path.
+func (s *Store) Dir() string {
+	return s.dir
+}
+
+// IndexPath returns the path to the local ephemeral SQLite Index (.keel/index.db).
+func (s *Store) IndexPath() string {
+	return filepath.Join(s.dir, "index.db")
+}
+
+// LoadConfig reads .keel/config.yaml, applying defaults for omitted fields.
+func (s *Store) LoadConfig() (model.Config, error) {
+	cfg := model.DefaultConfig()
+	data, err := os.ReadFile(filepath.Join(s.dir, ConfigFileName))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return cfg, nil
+		}
+		return cfg, fmt.Errorf("read %s: %w", ConfigFileName, err)
+	}
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return cfg, fmt.Errorf("parse %s: %w", ConfigFileName, err)
+	}
+	if cfg.DefaultBranch == "" {
+		cfg.DefaultBranch = "main"
+	}
+	return cfg, nil
+}
+
+// LoadPolicy reads .keel/policy.yaml, applying defaults for omitted fields.
+func (s *Store) LoadPolicy() (model.Policy, error) {
+	pol := model.DefaultPolicy()
+	data, err := os.ReadFile(filepath.Join(s.dir, PolicyFileName))
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return pol, nil
+		}
+		return pol, fmt.Errorf("read %s: %w", PolicyFileName, err)
+	}
+	if err := yaml.Unmarshal(data, &pol); err != nil {
+		return pol, fmt.Errorf("parse %s: %w", PolicyFileName, err)
+	}
+	return pol, nil
+}
+
+// TermPath returns the canonical YAML file path for a Term ID.
+func (s *Store) TermPath(id string) string {
+	return filepath.Join(s.dir, string(model.TypeTerm), id+".yaml")
+}
+
+// RelPath returns a repo-relative path for a file inside the repository.
+func (s *Store) RelPath(absPath string) string {
+	rel, err := filepath.Rel(s.rootDir, absPath)
+	if err != nil {
+		return absPath
+	}
+	return filepath.ToSlash(rel)
+}
+
+// SaveTerm atomically writes a Term as canonical YAML under .keel/term/<id>.yaml.
+func (s *Store) SaveTerm(t model.Term) (string, error) {
+	termDir := filepath.Join(s.dir, string(model.TypeTerm))
+	if err := os.MkdirAll(termDir, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", termDir, err)
+	}
+	data, err := model.MarshalCanonicalYAML(t)
+	if err != nil {
+		return "", fmt.Errorf("marshal term %s: %w", t.ID, err)
+	}
+	path := s.TermPath(t.ID)
+	if err := writeFileAtomic(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// LoadTerm reads and parses a Term YAML file by ID.
+func (s *Store) LoadTerm(id string) (model.Term, error) {
+	return LoadTermFile(s.TermPath(id))
+}
+
+// LoadTermFile reads and parses a Term from an explicit YAML file path.
+func LoadTermFile(path string) (model.Term, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return model.Term{}, err
+	}
+	var t model.Term
+	if err := yaml.Unmarshal(data, &t); err != nil {
+		return model.Term{}, fmt.Errorf("parse term %s: %w", path, err)
+	}
+	return t, nil
+}
+
+// EntityFile describes a YAML entity file discovered in the Store.
+type EntityFile struct {
+	Path    string
+	RelPath string
+	Type    model.EntityType
+	ID      string
+	MtimeNS int64
+	Data    []byte
+	SHA256  string
+}
+
+// ScanEntityFiles discovers all canonical entity YAML files in .keel/<type>/*.yaml.
+func (s *Store) ScanEntityFiles() ([]EntityFile, error) {
+	types := []model.EntityType{model.TypeTerm, model.TypeIssue, model.TypeADR, model.TypeReq}
+	var files []EntityFile
+
+	for _, et := range types {
+		dir := filepath.Join(s.dir, string(et))
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return nil, fmt.Errorf("read %s: %w", dir, err)
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".yaml") {
+				continue
+			}
+			fullPath := filepath.Join(dir, entry.Name())
+			info, err := entry.Info()
+			if err != nil {
+				return nil, fmt.Errorf("stat %s: %w", fullPath, err)
+			}
+			id := strings.TrimSuffix(entry.Name(), ".yaml")
+			files = append(files, EntityFile{
+				Path:    fullPath,
+				RelPath: s.RelPath(fullPath),
+				Type:    et,
+				ID:      id,
+				MtimeNS: info.ModTime().UnixNano(),
+			})
+		}
+	}
+
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].RelPath < files[j].RelPath
+	})
+	return files, nil
+}
+
+// ReadAndHash populates Data and SHA256 for an EntityFile.
+func (f *EntityFile) ReadAndHash() error {
+	data, err := os.ReadFile(f.Path)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	f.Data = data
+	f.SHA256 = hex.EncodeToString(sum[:])
+	return nil
+}

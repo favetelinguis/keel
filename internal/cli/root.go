@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"crypto/rand"
 	"errors"
 	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -15,6 +17,8 @@ type Options struct {
 	Stderr  io.Writer
 	WorkDir string
 	Env     []string
+	Clock   func() time.Time
+	Rand    io.Reader
 }
 
 // DefaultOptions returns standard OS-backed CLI options.
@@ -26,6 +30,8 @@ func DefaultOptions() Options {
 		Stderr:  os.Stderr,
 		WorkDir: wd,
 		Env:     os.Environ(),
+		Clock:   time.Now,
+		Rand:    rand.Reader,
 	}
 }
 
@@ -69,6 +75,12 @@ func NewRootCommand(opts Options) *cobra.Command {
 	if opts.WorkDir == "" {
 		opts.WorkDir, _ = os.Getwd()
 	}
+	if opts.Clock == nil {
+		opts.Clock = time.Now
+	}
+	if opts.Rand == nil {
+		opts.Rand = rand.Reader
+	}
 
 	root := &cobra.Command{
 		Use:           "keel",
@@ -80,7 +92,14 @@ func NewRootCommand(opts Options) *cobra.Command {
 	root.SetOut(opts.Stdout)
 	root.SetErr(opts.Stderr)
 
-	root.AddCommand(newInitCommand(opts))
+	root.AddCommand(
+		newInitCommand(opts),
+		newNewCommand(opts),
+		newApplyCommand(opts),
+		newListCommand(opts),
+		newShowCommand(opts),
+		newSearchCommand(opts),
+	)
 
 	return root
 }
