@@ -1,0 +1,24 @@
+[tools]
+go = "latest"
+golangci-lint = "latest"
+gotestsum = "latest"
+
+[tasks.build]
+description = "Build static keel binary"
+run = "CGO_ENABLED=0 go build ./..."
+
+[tasks.test]
+description = "Run tests with race detector via gotestsum"
+run = "gotestsum --format pkgname-and-test-fails -- -race ./..."
+
+[tasks.test-v]
+description = "Run verbose tests with race detector"
+run = "go test -race -v ./..."
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run ./..."
+
+[tasks.check]
+description = "Run build, lint, and race tests"
+depends = ["build", "lint", "test"]

@@ -1,0 +1,41 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - depguard
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+  settings:
+    depguard:
+      rules:
+        leaf-no-cli:
+          list-mode: lax
+          files:
+            - "internal/model/**/*.go"
+            - "internal/store/**/*.go"
+            - "internal/index/**/*.go"
+            - "internal/graph/**/*.go"
+            - "internal/context/**/*.go"
+            - "internal/check/**/*.go"
+          deny:
+            - pkg: "github.com/favetelinguis/keel/internal/cli"
+              desc: "leaf domain/store/index packages must not import the CLI layer"
+            - pkg: "github.com/spf13/cobra"
+              desc: "leaf domain/store/index packages must not depend on Cobra"
+        model-leaf:
+          list-mode: lax
+          files:
+            - "internal/model/**/*.go"
+          deny:
+            - pkg: "github.com/favetelinguis/keel/internal/store"
+              desc: "model is a leaf package and must not import store"
+            - pkg: "github.com/favetelinguis/keel/internal/index"
+              desc: "model is a leaf package and must not import index"
+
+formatters:
+  enable:
+    - gofmt
