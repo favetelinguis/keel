@@ -95,6 +95,11 @@ func (s *Store) TermPath(id string) string {
 	return filepath.Join(s.dir, string(model.TypeTerm), id+".yaml")
 }
 
+// IssuePath returns the canonical YAML file path for an Issue ID.
+func (s *Store) IssuePath(id string) string {
+	return filepath.Join(s.dir, string(model.TypeIssue), id+".yaml")
+}
+
 // RelPath returns a repo-relative path for a file inside the repository.
 func (s *Store) RelPath(absPath string) string {
 	rel, err := filepath.Rel(s.rootDir, absPath)
@@ -137,6 +142,41 @@ func LoadTermFile(path string) (model.Term, error) {
 		return model.Term{}, fmt.Errorf("parse term %s: %w", path, err)
 	}
 	return t, nil
+}
+
+// SaveIssue atomically writes an Issue as canonical YAML under .keel/issue/<id>.yaml.
+func (s *Store) SaveIssue(iss model.Issue) (string, error) {
+	issueDir := filepath.Join(s.dir, string(model.TypeIssue))
+	if err := os.MkdirAll(issueDir, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", issueDir, err)
+	}
+	data, err := model.MarshalCanonicalYAML(iss)
+	if err != nil {
+		return "", fmt.Errorf("marshal issue %s: %w", iss.ID, err)
+	}
+	path := s.IssuePath(iss.ID)
+	if err := writeFileAtomic(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// LoadIssue reads and parses an Issue YAML file by ID.
+func (s *Store) LoadIssue(id string) (model.Issue, error) {
+	return LoadIssueFile(s.IssuePath(id))
+}
+
+// LoadIssueFile reads and parses an Issue from an explicit YAML file path.
+func LoadIssueFile(path string) (model.Issue, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return model.Issue{}, err
+	}
+	var iss model.Issue
+	if err := yaml.Unmarshal(data, &iss); err != nil {
+		return model.Issue{}, fmt.Errorf("parse issue %s: %w", path, err)
+	}
+	return iss, nil
 }
 
 // EntityFile describes a YAML entity file discovered in the Store.

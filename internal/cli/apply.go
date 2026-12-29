@@ -90,6 +90,50 @@ func newApplyCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprintf(opts.Stdout, "%s term %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
 					action, term.ID, term.Name, st.RelPath(path), term.ID)
 				return nil
+			case model.TypeIssue:
+				pol, err := st.LoadPolicy()
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				var iss model.Issue
+				if err := yaml.Unmarshal(data, &iss); err != nil {
+					return failErr(opts, 1, fmt.Errorf("parse issue YAML: %w", err))
+				}
+				if iss.ID == "" {
+					id, err := model.GenerateID(model.TypeIssue, now, opts.Rand)
+					if err != nil {
+						return failErr(opts, 1, err)
+					}
+					iss.ID = id
+				}
+				if iss.Status == "" {
+					iss.Status = "open"
+				}
+				if iss.Triage == "" && model.MatchingNonTriageLabel(iss.Labels, pol) == "" {
+					iss.Triage = "needs-triage"
+				}
+				action := "Created"
+				if existing, err := st.LoadIssue(iss.ID); err == nil {
+					action = "Updated"
+					if iss.CreatedAt.IsZero() {
+						iss.CreatedAt = existing.CreatedAt
+					}
+				}
+				if iss.CreatedAt.IsZero() {
+					iss.CreatedAt = now
+				}
+				iss.UpdatedAt = now
+
+				if err := iss.Validate(cfg, pol); err != nil {
+					return failErr(opts, 1, err)
+				}
+				path, err := st.SaveIssue(iss)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%s issue %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					action, iss.ID, iss.Title, st.RelPath(path), iss.ID)
+				return nil
 			default:
 				return failErr(opts, 1, fmt.Errorf("unsupported or missing entity type %q", header.Type))
 			}

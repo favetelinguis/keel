@@ -14,6 +14,9 @@ func newSearchCommand(opts Options) *cobra.Command {
 	var (
 		entityType string
 		system     string
+		status     string
+		triage     string
+		label      string
 		limit      int
 		tsv        bool
 		jsonOut    bool
@@ -37,6 +40,9 @@ func newSearchCommand(opts Options) *cobra.Command {
 			results, total, err := idx.Search(args[0], index.ListFilter{
 				Type:   entityType,
 				System: system,
+				Status: status,
+				Triage: triage,
+				Label:  label,
 				Limit:  limit,
 			})
 			if err != nil {
@@ -83,6 +89,9 @@ func newSearchCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringVar(&entityType, "type", "", "filter by entity type (term, issue, adr, req)")
 	cmd.Flags().StringVar(&system, "system", "", "filter by declared system")
+	cmd.Flags().StringVar(&status, "status", "", "filter by status (open, in_progress, closed)")
+	cmd.Flags().StringVar(&triage, "triage", "", "filter by triage state")
+	cmd.Flags().StringVar(&label, "label", "", "filter by label")
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of results to return")
 	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")

@@ -45,7 +45,7 @@ func DefaultPolicy() Policy {
 		},
 		ClosePolicy: ClosePolicy{
 			RequireAllAC:          true,
-			MinCloseReasonLength:  10,
+			MinCloseReasonLength:  20,
 			ForbidOpenChildIssues: true,
 			AllowBypass:           true,
 		},
