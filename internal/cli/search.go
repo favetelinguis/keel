@@ -72,8 +72,8 @@ func newSearchCommand(opts Options) *cobra.Command {
 						}
 						meta += "avoid=" + r.MatchedAvoid
 					}
-					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\n",
-						r.ID, r.Type, r.Status, meta, r.System, r.Title)
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+						r.ID, r.Type, r.Kind, r.Status, meta, r.System, r.Title)
 				}
 				return nil
 			}
@@ -105,7 +105,7 @@ func newSearchCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&triage, "triage", "", "filter by triage state")
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of results to return (0 for unlimited; --tsv defaults to unlimited)")
-	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
+	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
 }

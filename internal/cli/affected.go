@@ -49,7 +49,7 @@ func newAffectedCommand(opts Options) *cobra.Command {
 
 			if tsv {
 				for _, r := range affected {
-					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\n",
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t\t%s\t%s\t%s\t%s\n",
 						r.ID, r.Type, r.Status, r.Meta, r.System, r.Title)
 				}
 				return nil
@@ -70,7 +70,7 @@ func newAffectedCommand(opts Options) *cobra.Command {
 	}
 
 	cmd.Flags().StringVar(&baseRef, "base", "", "git ref to diff against (defaults to staged + unstaged working tree changes)")
-	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV")
+	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
 }

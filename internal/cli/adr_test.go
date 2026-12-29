@@ -338,7 +338,7 @@ func TestADRSupersessionIndexListAndShow(t *testing.T) {
 
 		tsv := execCLI(t, repo, "list", "--type", "adr", "--tsv")
 		assertExitCode(t, tsv, 0)
-		if !strings.Contains(tsv.Stdout, adr1ID+"\tadr\taccepted\tsuperseded_by="+adr2ID) {
+		if !strings.Contains(tsv.Stdout, adr1ID+"\tadr\t\taccepted\tsuperseded_by="+adr2ID) {
 			t.Fatalf("expected TSV meta superseded_by=%s for %s, got:\n%s", adr2ID, adr1ID, tsv.Stdout)
 		}
 

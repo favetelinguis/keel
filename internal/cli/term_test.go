@@ -236,10 +236,10 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 			t.Fatalf("expected 1 tsv line for system=core, got %d:\n%s", len(lines), tsvRes.Stdout)
 		}
 		cols := strings.Split(lines[0], "\t")
-		if len(cols) != 6 {
-			t.Fatalf("expected 6 tsv columns (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle), got %d: %q", len(cols), lines[0])
+		if len(cols) != 7 {
+			t.Fatalf("expected 7 tsv columns (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle), got %d: %q", len(cols), lines[0])
 		}
-		if cols[0] != "TERM-20260405-0001" || cols[1] != "term" || cols[4] != "core" || cols[5] != "Store" {
+		if cols[0] != "TERM-20260405-0001" || cols[1] != "term" || cols[2] != "" || cols[5] != "core" || cols[6] != "Store" {
 			t.Fatalf("unexpected tsv columns: %#v", cols)
 		}
 
@@ -322,10 +322,10 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 			t.Fatalf("expected 1 search --tsv line, got %d:\n%s", len(lines), tsvRes.Stdout)
 		}
 		cols := strings.Split(lines[0], "\t")
-		if len(cols) != 6 {
-			t.Fatalf("expected 6 TSV columns, got %d: %q", len(cols), lines[0])
+		if len(cols) != 7 {
+			t.Fatalf("expected 7 TSV columns, got %d: %q", len(cols), lines[0])
 		}
-		if cols[0] != "TERM-20260405-0002" || cols[3] != "avoid=backlog" || cols[5] != "Frontier" {
+		if cols[0] != "TERM-20260405-0002" || cols[4] != "avoid=backlog" || cols[6] != "Frontier" {
 			t.Fatalf("expected avoid=backlog in TSV meta column, got %#v", cols)
 		}
 	})

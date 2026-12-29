@@ -301,7 +301,7 @@ func TestFzfCompositionPrimitivesAllEntities(t *testing.T) {
 	assertExitCode(t, reqRes, 0)
 	reqID := extractCreatedID(t, reqRes.Stdout, "REQ")
 
-	// 1. Verify stable 6-column TSV output (id\ttype\tstatus\tmeta\tsystem\ttitle) with no NEXT: footer.
+	// 1. Verify stable 7-column TSV output (id\ttype\tkind\tstatus\tmeta\tsystem\ttitle) with no NEXT: footer.
 	tsvRes := execCLI(t, dir, "list", "--tsv")
 	assertExitCode(t, tsvRes, 0)
 	if strings.Contains(tsvRes.Stdout, "NEXT:") {
@@ -314,12 +314,17 @@ func TestFzfCompositionPrimitivesAllEntities(t *testing.T) {
 	}
 
 	seen := map[string]string{}
+	seenKind := map[string]string{}
 	for _, line := range lines {
 		cols := strings.Split(line, "\t")
-		if len(cols) != 6 {
-			t.Fatalf("expected 6 TSV columns (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle), got %d in %q", len(cols), line)
+		if len(cols) != 7 {
+			t.Fatalf("expected 7 TSV columns (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle), got %d in %q", len(cols), line)
 		}
 		seen[cols[0]] = cols[1]
+		seenKind[cols[0]] = cols[2]
+	}
+	if seenKind[issueID] != "feature" {
+		t.Fatalf("TSV row for %s has kind %q, want %q", issueID, seenKind[issueID], "feature")
 	}
 
 	expectedTypes := map[string]string{

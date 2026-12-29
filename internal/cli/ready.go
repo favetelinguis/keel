@@ -79,8 +79,15 @@ func newReadyCommand(opts Options) *cobra.Command {
 					if meta == "" && len(it.Labels) > 0 {
 						meta = it.Labels[0]
 					}
-					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\n",
-						it.ID, it.Status, meta, it.System, it.Title)
+					if it.TransitiveUnblocks > 0 {
+						if meta != "" {
+							meta = fmt.Sprintf("%s (unblocks %d)", meta, it.TransitiveUnblocks)
+						} else {
+							meta = fmt.Sprintf("unblocks %d", it.TransitiveUnblocks)
+						}
+					}
+					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\t%s\n",
+						it.ID, it.Kind, it.Status, meta, it.System, it.Title)
 				}
 				return nil
 			}
@@ -114,7 +121,7 @@ func newReadyCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")
 	cmd.Flags().BoolVar(&allTriage, "all-triage", false, "include all open unblocked unassigned issues regardless of triage state")
 	cmd.Flags().IntVar(&limit, "limit", 20, "maximum number of items to return (0 for unlimited; --tsv defaults to unlimited)")
-	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tstatus\\tmeta\\tsystem\\ttitle)")
+	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
 }

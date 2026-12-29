@@ -122,10 +122,10 @@ keel check
 
 ## Copy-Paste `fzf` + `$EDITOR` Recipes
 
-Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 6-column schema:
+Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 7-column schema:
 
 ```text
-1:id   2:type   3:status   4:meta   5:system   6:title
+1:id   2:type   3:kind   4:status   5:meta   6:system   7:title
 ```
 
 Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by title/name while keeping `{1}` available for previews, editing (`become`), and `--accept-nth=1` output (requires `fzf` 0.59+ for `{N}` templates):
@@ -133,29 +133,29 @@ Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by ti
 ```bash
 # Browse all records by [type] and title, preview in color, and edit in $EDITOR
 keel list --tsv | \
-  fzf --delimiter='\t' --with-nth='[{2}] {6}' \
+  fzf --delimiter='\t' --with-nth='[{2}] {7}' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap' \
       --bind 'enter:become(keel edit {1})'
 
 # Glossary lookup: scan canonical Term names only, preview definitions & Avoid lists
 keel list --type term --tsv | \
-  fzf --delimiter='\t' --with-nth=6 \
+  fzf --delimiter='\t' --with-nth=7 \
       --preview 'keel show --color always {1}' \
       --preview-window='right:65%:wrap' \
       --bind 'enter:become(keel edit {1})'
 
 # Live FTS5 search-as-you-type (searches full bodies, ADR decisions, and term.avoid[] synonyms)
 keel list --tsv | \
-  fzf --disabled --delimiter='\t' --with-nth='[{2}] {6}  {4}' \
+  fzf --disabled --delimiter='\t' --with-nth='[{2}] {7}  {5}' \
       --bind 'change:reload:[ -n {q} ] && keel search {q} --tsv || keel list --tsv' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap' \
       --bind 'enter:become(keel edit {1})'
 
-# Triage & claim open issues (shows bucket, new-activity counts, and unblock leverage)
+# Triage & claim open issues (shows kind, status, bucket, new-activity counts, and unblock leverage)
 keel triage --tsv | \
-  fzf --delimiter='\t' --with-nth='[{4}] {6}' \
+  fzf --delimiter='\t' --with-nth='[{3}] [{4} · {5}] {7}' \
       --header='Enter: edit | Alt-X: claim | Alt-P: context packet' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap' \
@@ -165,7 +165,7 @@ keel triage --tsv | \
 
 # Inspect active Requirements affected by your current Git diff
 keel affected --tsv | \
-  fzf --delimiter='\t' --with-nth='[{4}] {6}' \
+  fzf --delimiter='\t' --with-nth='[{5}] {7}' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap' \
       --bind 'enter:become(keel edit {1})'
@@ -180,7 +180,7 @@ git ls-files | \
 
 # Pick any record by title and print its ID (pipe to wl-copy / pbcopy or command substitution)
 keel list --tsv | \
-  fzf --delimiter='\t' --with-nth='[{2}] {6}' --accept-nth=1 \
+  fzf --delimiter='\t' --with-nth='[{2}] {7}' --accept-nth=1 \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap'
 ```
