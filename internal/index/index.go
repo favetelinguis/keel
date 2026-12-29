@@ -702,6 +702,79 @@ func buildFTSQuery(raw string) string {
 	return strings.Join(quoted, " ")
 }
 
+// SearchAny queries FTS5 using OR-joined tokens, returning results ordered by BM25.
+func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult, error) {
+	if len(tokens) == 0 {
+		return nil, nil
+	}
+	quoted := make([]string, 0, len(tokens))
+	seen := make(map[string]bool, len(tokens))
+	for _, tok := range tokens {
+		t := strings.TrimSpace(tok)
+		if t == "" {
+			continue
+		}
+		key := strings.ToLower(t)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		clean := strings.ReplaceAll(t, `"`, `""`)
+		quoted = append(quoted, `"`+clean+`"`)
+	}
+	if len(quoted) == 0 {
+		return nil, nil
+	}
+	ftsQuery := strings.Join(quoted, " OR ")
+
+	var where []string
+	var args []any
+	where = append(where, "entities_fts MATCH ?")
+	args = append(args, ftsQuery)
+
+	if filter.Type != "" {
+		where = append(where, "e.type = ?")
+		args = append(args, filter.Type)
+	}
+	if filter.System != "" {
+		where = append(where, "e.system = ?")
+		args = append(args, filter.System)
+	}
+	if filter.Status != "" {
+		where = append(where, "e.status = ?")
+		args = append(args, filter.Status)
+	}
+	whereClause := "WHERE " + strings.Join(where, " AND ")
+
+	limit := filter.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	args = append(args, limit)
+	rows, err := idx.db.Query(`
+		SELECT e.id, e.type, e.status, e.meta, e.system, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		FROM entities_fts
+		JOIN entities e ON e.id = entities_fts.id
+		`+whereClause+`
+		ORDER BY bm25(entities_fts), e.created_at ASC
+		LIMIT ?
+	`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []SearchResult
+	for rows.Next() {
+		var r EntityRow
+		if err := rows.Scan(&r.ID, &r.Type, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, SearchResult{EntityRow: r})
+	}
+	return out, rows.Err()
+}
+
 func (idx *Index) suggestSimilar(query string, max int) []string {
 	rows, err := idx.db.Query("SELECT id, type, title FROM entities")
 	if err != nil {
