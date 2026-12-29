@@ -28,12 +28,18 @@ func initGitRepo(t *testing.T) string {
 
 func execCLI(t *testing.T, workDir string, args ...string) cliResult {
 	t.Helper()
+	return execCLIWithEnv(t, workDir, nil, args...)
+}
+
+func execCLIWithEnv(t *testing.T, workDir string, env []string, args ...string) cliResult {
+	t.Helper()
 	var stdout, stderr bytes.Buffer
 	opts := cli.Options{
 		Stdin:   bytes.NewReader(nil),
 		Stdout:  &stdout,
 		Stderr:  &stderr,
 		WorkDir: workDir,
+		Env:     env,
 	}
 	cmd := cli.NewRootCommand(opts)
 	cmd.SetArgs(args)

@@ -81,6 +81,7 @@ func NewRootCommand(opts Options) *cobra.Command {
 	root.SetErr(opts.Stderr)
 
 	root.AddCommand(newInitCommand(opts))
+	root.AddCommand(newInstallCommand(opts))
 
 	return root
 }

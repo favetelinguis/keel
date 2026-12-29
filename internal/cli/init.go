@@ -19,6 +19,7 @@ Use ` + "`keel`" + ` for issues, domain terms, ADRs, and requirements (stored in
 
 func newInitCommand(opts Options) *cobra.Command {
 	var force bool
+	var withInstall bool
 
 	cmd := &cobra.Command{
 		Use:   "init",
@@ -31,10 +32,14 @@ func newInitCommand(opts Options) *cobra.Command {
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "Initialized .keel/ store.\n\nCopy into AGENTS.md:\n\n%s\nNEXT: run `keel check` or add your first term, ADR, requirement, or issue.\n", agentsRouterSnippet)
+			if withInstall {
+				return runInstall(opts, false, force, false)
+			}
 			return nil
 		},
 	}
 
 	cmd.Flags().BoolVar(&force, "force", false, "re-initialize .keel/ overwriting existing config and policy")
+	cmd.Flags().BoolVar(&withInstall, "install", false, "also install embedded agent skills and AGENTS.md steering block")
 	return cmd
 }
