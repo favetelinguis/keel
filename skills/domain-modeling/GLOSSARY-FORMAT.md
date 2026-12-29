@@ -23,10 +23,10 @@ keel new term "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoi
 Create with:
 
 ```bash
-keel new req "<Requirement>" --system "<system>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
+keel new req "<Requirement>" --system "<system>" --implemented-by "<path>[#<symbol>]|<how>" --verified-by "<path>[#<symbol>]|<how>"
 ```
 
 ### Rules
 
 - **State a verifiable invariant**, not an implementation recipe.
-- **Anchor to real code** (`path` or `path::symbol`) so `keel check` detects drift when anchored code moves or disappears and `keel context --for <path>` surfaces the requirement before edits.
+- **Anchor to real code** (`path` or `path#symbol` with `|how` rationale) so `keel check` detects drift when anchored code moves or disappears and `keel context --for <path>` surfaces the requirement before edits.

@@ -1,40 +1,7 @@
 ## Knowledge, Issues & Documentation (Keel)
 
-Store all project knowledge and work tracking in `.keel/` via `keel`. Keep the human-facing root `README.md`; never create internal Markdown docs (`docs/`, `GLOSSARY.md`, `CODING_STANDARDS.md`, `docs/adr/`, `.out-of-scope/`).
+Store all project knowledge and work tracking in `.keel/` via `keel`; keep human-facing prose in root `README.md` only (no internal Markdown docs).
 
-### Where things live
-
-- **`keel` (`.keel/`)**: issues, domain **Terms**, **ADRs**, and **Requirements** (including research findings attached as issue comments with `sources[]`).
-- **`.agents/skills/`**: procedural workflows, runbooks, and engineering skills (invoke `/ask-keel` to route).
-- **Executable linters & CI**: mechanical style, import boundaries, and formatting rules.
-- **Root `README.md`**: human-facing project overview and quickstart only.
-
-### `keel` CLI recipes
-
-```bash
-# Load relevant requirements, ADRs, and domain terms before editing
-keel context --for <path>
-keel context --issue <id>
-
-# Inspect work queues and dependency frontier
-keel ready
-keel triage
-keel plan
-
-# Search across issues, terms (including avoided synonyms), ADRs, and requirements
-keel search <query>
-keel list --type <issue|term|adr|req> --tsv
-keel show <id>
-
-# Create and update records
-keel new issue "<title>" --triage needs-triage
-keel new term "<term>" --avoid "<synonym>"
-keel new adr "<decision>"
-keel new req "<requirement>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
-keel update <id> --triage ready-for-agent
-keel update <id> --accept          # seal an ADR
-keel close <id> --reason "<why>"
-
-# Verify store integrity, ADR seals, and requirement anchors
-keel check
-```
+- **`.keel/` (`issue`, `term`, `adr`, `req`)**: load relevant **Requirements**, **ADRs**, and **Terms** before editing with `keel context --for <path>` or `keel context --issue <id>`, and verify integrity with `keel check`.
+- **`.agents/skills/`**: procedural workflows and engineering skills (invoke `/ask-keel` to route).
+- **CLI discovery**: run `keel --help` or `keel <cmd> --help` for flags (`ready`, `triage`, `plan`, `list --tsv`, `search`, `show`, `new`, `update`, `close`, `affected`, `edit`).

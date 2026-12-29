@@ -67,7 +67,7 @@ keel update <id> --accept    # seal once finalized
 When a durable behavioral invariant or constraint emerges that must stay verified against the codebase, record it as a **Requirement** anchored to real files/symbols:
 
 ```bash
-keel new req "<requirement>" --system "<system>" --implemented-by "<path>::<symbol>" --verified-by "<path>::<symbol>"
+keel new req "<requirement>" --system "<system>" --implemented-by "<path>[#<symbol>]|<how>" --verified-by "<path>[#<symbol>]|<how>"
 ```
 
 Run `keel check` after adding or updating records to verify seals, anchors, and glossary integrity.

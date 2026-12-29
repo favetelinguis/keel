@@ -1,10 +1,19 @@
 package cli_test
 
 import (
+	"bytes"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
+
+	"github.com/favetelinguis/keel"
+	"github.com/favetelinguis/keel/internal/cli"
 )
 
 var expectedAllSkills = []string{
@@ -233,4 +242,310 @@ func TestInitWithInstallFlagInstallsSkillsAndAgentsMD(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err != nil {
 		t.Fatalf("expected AGENTS.md created by init --install: %v", err)
 	}
+}
+
+func repoRootFromTest(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
+}
+
+func TestRepoSkillsAndAgentsMDSyncedWithEmbedded(t *testing.T) {
+	root := repoRootFromTest(t)
+	installedDir := filepath.Join(root, ".agents", "skills")
+
+	expected := make(map[string][]byte)
+	err := fs.WalkDir(keel.SkillsFS, "skills", func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		data, readErr := keel.SkillsFS.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		rel := strings.TrimPrefix(path, "skills/")
+		expected[rel] = data
+		return nil
+	})
+	assertNoError(t, err)
+	expected["NOTICE"] = []byte(keel.NoticeText)
+
+	seen := make(map[string]bool, len(expected))
+	err = filepath.WalkDir(installedDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() {
+			return nil
+		}
+		rel, relErr := filepath.Rel(installedDir, path)
+		if relErr != nil {
+			return relErr
+		}
+		rel = filepath.ToSlash(rel)
+		seen[rel] = true
+		want, ok := expected[rel]
+		if !ok {
+			t.Errorf(".agents/skills/%s has no matching file in embedded skills/ (run `go run ./cmd/keel install --force`)", rel)
+			return nil
+		}
+		got, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return readErr
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf(".agents/skills/%s is out of sync with skills/%s (run `go run ./cmd/keel install --force`)", rel, rel)
+		}
+		return nil
+	})
+	assertNoError(t, err)
+
+	for rel := range expected {
+		if !seen[rel] {
+			t.Errorf("embedded skills/%s is missing from .agents/skills/ (run `go run ./cmd/keel install --force`)", rel)
+		}
+	}
+
+	// Verify AGENTS.md steering block matches templates/AGENTS-STEERING.md.
+	agentsBytes, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
+	assertNoError(t, err)
+	wantBlock := "<!-- keel:begin -->\n" + strings.TrimSpace(keel.AgentsSteeringTemplate) + "\n<!-- keel:end -->"
+	if !strings.Contains(string(agentsBytes), wantBlock) {
+		t.Errorf("AGENTS.md steering block is out of sync with templates/AGENTS-STEERING.md (run `go run ./cmd/keel install --force`)")
+	}
+}
+
+var inlineCodeRe = regexp.MustCompile("`([^`\n]+)`")
+
+func TestEmbeddedAndDocsKeelCLISnippetsValid(t *testing.T) {
+	root := repoRootFromTest(t)
+	rootCmd := cli.NewRootCommand(cli.Options{})
+	// Ensure Cobra's default help/version flags are initialized before inspection.
+	rootCmd.InitDefaultHelpFlag()
+	rootCmd.InitDefaultVersionFlag()
+
+	var docFiles []string
+	err := filepath.WalkDir(filepath.Join(root, "skills"), func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !d.IsDir() && filepath.Ext(path) == ".md" {
+			docFiles = append(docFiles, path)
+		}
+		return nil
+	})
+	assertNoError(t, err)
+	docFiles = append(docFiles,
+		filepath.Join(root, "templates", "AGENTS-STEERING.md"),
+		filepath.Join(root, "AGENTS.md"),
+		filepath.Join(root, "README.md"),
+	)
+
+	for _, file := range docFiles {
+		rel, _ := filepath.Rel(root, file)
+		raw, readErr := os.ReadFile(file)
+		assertNoError(t, readErr)
+
+		snippets := extractKeelSnippets(string(raw))
+		for _, snip := range snippets {
+			validateKeelSnippet(t, rootCmd, rel, snip)
+		}
+	}
+}
+
+func extractKeelSnippets(md string) []string {
+	var out []string
+	lines := strings.Split(md, "\n")
+	inFence := false
+	for i := 0; i < len(lines); i++ {
+		trimmed := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(trimmed, "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence {
+			if strings.HasPrefix(trimmed, "keel ") {
+				joined := trimmed
+				for strings.HasSuffix(joined, `\`) && i+1 < len(lines) {
+					joined = strings.TrimSpace(strings.TrimSuffix(joined, `\`))
+					i++
+					joined += " " + strings.TrimSpace(lines[i])
+				}
+				out = append(out, joined)
+			}
+			continue
+		}
+		for _, m := range inlineCodeRe.FindAllStringSubmatch(lines[i], -1) {
+			code := strings.TrimSpace(m[1])
+			if strings.HasPrefix(code, "keel ") {
+				out = append(out, code)
+			}
+		}
+	}
+	return out
+}
+
+func tokenizeSnippet(s string) []string {
+	var tokens []string
+	var cur strings.Builder
+	var quote byte
+	bracketDepth := 0
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens, cur.String())
+			cur.Reset()
+		}
+	}
+	for i := 0; i < len(s); i++ {
+		ch := s[i]
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			} else {
+				cur.WriteByte(ch)
+			}
+			continue
+		}
+		switch ch {
+		case '"', '\'':
+			quote = ch
+		case ' ', '\t':
+			flush()
+		case '[':
+			bracketDepth++
+			cur.WriteByte(ch)
+		case ']':
+			if bracketDepth > 0 {
+				bracketDepth--
+			}
+			cur.WriteByte(ch)
+		case '|', ';', '#', '>':
+			if cur.Len() == 0 {
+				if ch == '|' && bracketDepth > 0 {
+					continue
+				}
+				return tokens
+			}
+			if ch == '#' {
+				flush()
+				return tokens
+			}
+			cur.WriteByte(ch)
+		default:
+			cur.WriteByte(ch)
+		}
+	}
+	flush()
+	return tokens
+}
+
+func validateKeelSnippet(t *testing.T, rootCmd *cobra.Command, file, snippet string) {
+	t.Helper()
+	// Strip outer shell pipeline/comment tails when clearly a bash pipeline.
+	if idx := strings.Index(snippet, " | \\"); idx >= 0 {
+		snippet = snippet[:idx]
+	}
+	if idx := strings.Index(snippet, " && "); idx >= 0 {
+		snippet = snippet[:idx]
+	}
+
+	tokens := tokenizeSnippet(snippet)
+	if len(tokens) < 2 || tokens[0] != "keel" {
+		return
+	}
+
+	// Walk Cobra subcommand chain.
+	cmd := rootCmd
+	idx := 1
+	for idx < len(tokens) {
+		tok := strings.Trim(tokens[idx], "[]")
+		if tok == "" || tok == "|" {
+			idx++
+			continue
+		}
+		if strings.HasPrefix(tok, "-") {
+			break
+		}
+		if strings.HasPrefix(tok, "<") && strings.HasSuffix(tok, ">") {
+			inner := tok[1 : len(tok)-1]
+			if strings.Contains(inner, "|") && cmd.HasSubCommands() {
+				for _, branch := range strings.Split(inner, "|") {
+					if findSubcommand(cmd, branch) == nil {
+						t.Errorf("%s: snippet %q references unknown subcommand %q under %q", file, snippet, branch, cmd.CommandPath())
+					}
+				}
+			}
+			return
+		}
+		if sub := findSubcommand(cmd, tok); sub != nil {
+			cmd = sub
+			idx++
+			continue
+		}
+		if cmd == rootCmd {
+			t.Errorf("%s: snippet %q references unknown keel subcommand %q", file, snippet, tok)
+			return
+		}
+		break
+	}
+
+	cmd.InitDefaultHelpFlag()
+
+	// Validate all flags referenced on the resolved command.
+	for i := idx; i < len(tokens); i++ {
+		tok := strings.Trim(tokens[i], "[].,)")
+		if tok == "" || tok == "|" || tok == "..." {
+			continue
+		}
+		if strings.HasPrefix(tok, "--") {
+			flagName := strings.TrimPrefix(tok, "--")
+			if eq := strings.IndexByte(flagName, '='); eq >= 0 {
+				flagName = flagName[:eq]
+			}
+			if flagName == "" {
+				continue
+			}
+			if cmd.Flags().Lookup(flagName) == nil && cmd.InheritedFlags().Lookup(flagName) == nil {
+				t.Errorf("%s: snippet %q uses unknown flag --%s on %q", file, snippet, flagName, cmd.CommandPath())
+			}
+			// Guard against known semantic footguns.
+			nextVal := ""
+			if eq := strings.IndexByte(tok, '='); eq >= 0 {
+				nextVal = tok[eq+1:]
+			} else if i+1 < len(tokens) {
+				nextVal = tokens[i+1]
+			}
+			if cmd.Name() == "context" && flagName == "for" && strings.Contains(strings.ToLower(nextVal), "<id") {
+				t.Errorf("%s: snippet %q passes an ID to `keel context --for` (use `--issue <id>` instead)", file, snippet)
+			}
+			if (flagName == "implemented-by" || flagName == "verified-by") && strings.Contains(nextVal, "::") {
+				t.Errorf("%s: snippet %q uses `::` in --%s (use `path[#symbol]|how` format instead)", file, snippet, flagName)
+			}
+		} else if strings.HasPrefix(tok, "-") && len(tok) == 2 {
+			short := tok[1:]
+			if cmd.Flags().ShorthandLookup(short) == nil && cmd.InheritedFlags().ShorthandLookup(short) == nil {
+				t.Errorf("%s: snippet %q uses unknown short flag -%s on %q", file, snippet, short, cmd.CommandPath())
+			}
+		}
+	}
+}
+
+func findSubcommand(parent *cobra.Command, name string) *cobra.Command {
+	for _, sub := range parent.Commands() {
+		if sub.Name() == name {
+			return sub
+		}
+		for _, alias := range sub.Aliases {
+			if alias == name {
+				return sub
+			}
+		}
+	}
+	return nil
 }
