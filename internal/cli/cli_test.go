@@ -63,9 +63,7 @@ func execCLICustom(t *testing.T, opts cli.Options, args ...string) cliResult {
 			return time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC)
 		}
 	}
-	cmd := cli.NewRootCommand(opts)
-	cmd.SetArgs(args)
-	err := cmd.ExecuteContext(context.Background())
+	err := cli.Execute(context.Background(), opts, args)
 
 	exitCode := 0
 	if err != nil {
@@ -110,5 +108,13 @@ func TestVersionFlag(t *testing.T) {
 	want := "keel version 0.1.0 (commit abc1234, built 2026-12-29T00:00:00Z)"
 	if got := strings.TrimSpace(res.Stdout); got != want {
 		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+}
+
+func TestUnknownFlagPrintsStderrDiagnostic(t *testing.T) {
+	res := execCLI(t, t.TempDir(), "new", "adr", "--json")
+	assertExitCode(t, res, 1)
+	if !strings.Contains(res.Stderr, "unknown flag: --json") {
+		t.Fatalf("expected stderr to report unknown flag, got %q", res.Stderr)
 	}
 }

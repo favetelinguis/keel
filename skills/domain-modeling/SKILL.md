@@ -5,7 +5,7 @@ description: Build and sharpen a project's domain model in keel. Use when discus
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and recording **Terms**, **ADRs**, and **Requirements** via `keel` the moment they crystallise. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
+Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and anchoring **Requirements** once decisions crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
 
 ## Querying the existing model
 
@@ -39,23 +39,24 @@ When the user states how something works, check whether the code agrees. If you 
 
 ### Record Terms inline
 
-When a term is resolved, record it in `keel` right there. Don't batch these up: capture them as they happen. Use the rules in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
+When a term is resolved or refined during a session, create or update it in `keel` right in that round — do not batch Terms until the end. Use the rules in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
 
 ```bash
 keel new term "<Term>" --system "<system>" --avoid "<synonym>"
+keel apply -f -   # update an existing Term inline
 ```
 
 Terms should be devoid of implementation details: define what a concept *is*, not how it is implemented.
 
 ### Offer ADRs sparingly
 
-Only offer to create an **ADR** when all three are true:
+Record **ADRs** once design decisions settle (for example, right after a grilling session confirms shared understanding) rather than mid-interview while trade-offs are still shifting. Only offer an **ADR** when all three are true:
 
 1. **Hard to reverse**: the cost of changing your mind later is meaningful
 2. **Surprising without context**: a future reader will wonder "why did they do it this way?"
 3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
 
-If any of the three is missing, skip the ADR. Use the rules in [ADR-FORMAT.md](./ADR-FORMAT.md).
+If any of the three is missing, skip the ADR. Confirm before sealing (`--accept`), since accepted ADRs are immutable. Use the rules in [ADR-FORMAT.md](./ADR-FORMAT.md).
 
 ```bash
 keel new adr "<decision>" --system "<system>"

@@ -8,8 +8,7 @@ import (
 )
 
 func main() {
-	cmd := cli.NewRootCommand(cli.DefaultOptions())
-	if err := cmd.ExecuteContext(context.Background()); err != nil {
+	if err := cli.Execute(context.Background(), cli.DefaultOptions(), nil); err != nil {
 		os.Exit(cli.ExitCode(err))
 	}
 }

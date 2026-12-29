@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
@@ -135,4 +136,24 @@ func NewRootCommand(opts Options) *cobra.Command {
 	)
 
 	return root
+}
+
+// Execute builds and runs the root keel command, writing non-ExitError failures
+// (such as Cobra flag or argument parsing errors) to opts.Stderr so they are never swallowed.
+func Execute(ctx context.Context, opts Options, args []string) error {
+	if opts.Stderr == nil {
+		opts.Stderr = os.Stderr
+	}
+	cmd := NewRootCommand(opts)
+	if args != nil {
+		cmd.SetArgs(args)
+	}
+	err := cmd.ExecuteContext(ctx)
+	if err != nil {
+		var exitErr *ExitError
+		if !errors.As(err, &exitErr) {
+			_, _ = fmt.Fprintf(opts.Stderr, "error: %v\n", err)
+		}
+	}
+	return err
 }
