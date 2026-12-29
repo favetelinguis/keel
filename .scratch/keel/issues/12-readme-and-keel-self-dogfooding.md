@@ -4,9 +4,9 @@
 
 **Blocked by:** 07: Validated `$EDITOR` round-trip (`keel edit`) and `fzf` workflow polish; 08: `keel check` verification suite & two-layer Git ADR immutability; 09: Budgeted Context Packets (`keel context`); 11: Embedded Matt engineering skills (batch 2)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Root `README.md` clearly explains why `keel` was created, the exact problems it solves (Markdown drift, JSONL worktree conflicts, scattered tools, small-model context overload), the 4-layer documentation philosophy, installation and quickstart (`keel init`, `keel install`), CLI overview, and copy-paste `fzf` + `$EDITOR` recipes
-- [ ] `keel`'s own 11 domain **Terms** from `GLOSSARY.md` and 8 **ADRs** from `docs/adr/0001..0008` are migrated into `.keel/` (with accepted **ADRs** sealed via `--accept`), plus high-signal `level: system` **Requirements** anchored to `keel`'s own core modules and tests
-- [ ] Bootstrap `GLOSSARY.md` and `docs/adr/` Markdown files are removed once migrated, and `keel install` installs the marker-fenced steering block into `keel`'s own `AGENTS.md`
-- [ ] `mise run check` and the pre-commit hook execute `keel check` alongside build, lint, and `-race` tests, and the entire pipeline passes green on the `keel` repository
+- [x] Root `README.md` clearly explains why `keel` was created, the exact problems it solves (Markdown drift, JSONL worktree conflicts, scattered tools, small-model context overload), the 4-layer documentation philosophy, installation and quickstart (`keel init`, `keel install`), CLI overview, and copy-paste `fzf` + `$EDITOR` recipes
+- [x] `keel`'s own 11 domain **Terms** from `GLOSSARY.md` and 8 **ADRs** from `docs/adr/0001..0008` are migrated into `.keel/` (with accepted **ADRs** sealed via `--accept`), plus high-signal `level: system` **Requirements** anchored to `keel`'s own core modules and tests
+- [x] Bootstrap `GLOSSARY.md` and `docs/adr/` Markdown files are removed once migrated, and `keel install` installs the marker-fenced steering block into `keel`'s own `AGENTS.md`
+- [x] `mise run check` and the pre-commit hook execute `keel check` alongside build, lint, and `-race` tests, and the entire pipeline passes green on the `keel` repository
