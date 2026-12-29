@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+mapfile -t staged_go_files < <(git diff --cached --name-only --diff-filter=ACMR -- '*.go')
+
+if [[ ${#staged_go_files[@]} -gt 0 ]]; then
+  declare -A pkg_dirs=()
+  for f in "${staged_go_files[@]}"; do
+    dir="./$(dirname "$f")"
+    pkg_dirs["$dir"]=1
+  done
+  staged_go_pkgs=("${!pkg_dirs[@]}")
+
+  golangci-lint run --new-from-rev=HEAD "${staged_go_pkgs[@]}"
+  CGO_ENABLED=0 go build ./...
+fi
