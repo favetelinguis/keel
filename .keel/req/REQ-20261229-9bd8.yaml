@@ -1,0 +1,27 @@
+id: REQ-20261229-9bd8
+type: req
+title: Embedded skills sourced strictly from upstream MIT Matt Pocock skills
+status: active
+level: invariant
+verification: review
+derived_from:
+  - ADR-20261229-94a2
+summary: Source embedded skills strictly from upstream MIT-licensed Matt Pocock skills (vendor/matt), preserving MIT copyright notices and pr credits.
+must:
+  - Source all embedded skills strictly from upstream MIT-licensed Matt Pocock skills (vendor/matt)
+  - Preserve MIT copyright attribution in NOTICE and skills/pr/CREDITS.md
+dont:
+  - Embed personal custom skills or strip upstream MIT attribution notices
+scope:
+  - skills/**
+  - embed.go
+  - NOTICE
+implemented_by:
+  - path: embed.go
+    how: Embeds skills/ and templates/ into the keel binary
+  - path: NOTICE
+    how: Preserves upstream MIT copyright attribution
+  - path: skills/pr/CREDITS.md
+    how: Preserves pr skill attribution
+created_at: 2026-12-29T20:17:24Z
+updated_at: 2026-12-29T20:17:24Z
