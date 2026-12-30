@@ -130,6 +130,57 @@ func TestReadyFrontierAndFilters(t *testing.T) {
 	})
 }
 
+func TestIssueHandoffKeepsDependentsBlockedUntilVerifiedClosure(t *testing.T) {
+	dir := initGitRepo(t)
+	assertExitCode(t, execCLI(t, dir, "init"), 0)
+	const epic = "ISS-20260405-c100"
+	const first = "ISS-20260405-c101"
+	const next = "ISS-20260405-c102"
+	for _, record := range []string{
+		"id: " + epic + "\ntype: issue\nkind: epic\ntitle: Example rollout\n",
+		"id: " + first + "\ntype: issue\nkind: task\ntitle: Verify first slice\ntriage: ready-for-agent\nparent: " + epic +
+			"\nacceptance_criteria:\n  - text: Automated checks pass\n    done: false\n  - text: Operator verifies deployment\n    done: false\n",
+		"id: " + next + "\ntype: issue\nkind: task\ntitle: Start dependent slice\ntriage: ready-for-agent\nparent: " + epic +
+			"\nblocked_by: [" + first + "]\n",
+	} {
+		assertExitCode(t, execCLIWithInput(t, dir, strings.NewReader(record), "apply", "-f", "-"), 0)
+	}
+	assertFrontier := func(want, absent string) {
+		t.Helper()
+		res := execCLI(t, dir, "ready", "--parent", epic, "--tsv")
+		assertExitCode(t, res, 0)
+		if want != "" && !strings.Contains(res.Stdout, want) ||
+			absent != "" && strings.Contains(res.Stdout, absent) {
+			t.Fatalf("frontier = %q; want %q, exclude %q", res.Stdout, want, absent)
+		}
+	}
+	assertFrontier(first, next)
+	assertExitCode(t, execCLI(t, dir, "update", first, "--claim", "--actor", "worker"), 0)
+	assertFrontier("", first)
+	assertFrontier("", next)
+
+	assertExitCode(t, execCLI(t, dir, "update", first, "--check-ac", "1", "--unclaim",
+		"--triage", "ready-for-human", "--actor", "worker", "--comment", "Operator must verify the deployment."), 0)
+	res := execCLI(t, dir, "show", first)
+	assertExitCode(t, res, 0)
+	for _, want := range []string{"Status:     open", "ready-for-human", "[x] Automated checks pass", "[ ] Operator verifies deployment"} {
+		if !strings.Contains(res.Stdout, want) {
+			t.Fatalf("show after handoff = %q; want %q", res.Stdout, want)
+		}
+	}
+	assertExitCode(t, execCLI(t, dir, "close", first, "--reason", "Automated evidence only"), 1)
+	assertFrontier("", next)
+
+	// Returning a released issue to agent triage needs no manual assignee edit.
+	assertExitCode(t, execCLI(t, dir, "update", first, "--triage", "ready-for-agent"), 0)
+	assertFrontier(first, next)
+	assertExitCode(t, execCLI(t, dir, "update", first, "--check-ac", "2"), 0)
+	assertExitCode(t, execCLI(t, dir, "close", first, "--reason", "Automated checks and operator verification passed"), 0)
+	assertFrontier(next, first)
+	assertExitCode(t, execCLI(t, dir, "update", first, "--unclaim"), 2)
+	assertFrontier(next, first)
+}
+
 func TestTriageBucketsBriefAndNext(t *testing.T) {
 	dir := initGitRepo(t)
 	assertExitCode(t, execCLI(t, dir, "init"), 0)

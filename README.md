@@ -114,7 +114,7 @@ keel check
 ### Work Tracking & Dependency-Graph Triage
 
 - `keel new <issue|term|adr|req|system>` — Create a new record (supports `--edit` and `--template`).
-- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`), update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`).
+- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--unclaim`, `--block-by`, `--check-ac`, `--comment`), update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`). Use `--unclaim --triage ready-for-human --comment '…'` to release a claim while recording a human handoff; the Issue stays open and continues to block its dependents.
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
 - `keel ready [--tsv]` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
 - `keel triage [--brief | --next | --tsv]` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.
@@ -134,6 +134,8 @@ Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an
 ```text
 1:id   2:type   3:kind   4:status   5:meta   6:system   7:title
 ```
+
+Keel reads the current Git worktree’s `.keel/` records. To monitor an epic on an integration branch, open a shell or launcher pane in that worktree and run the picker there. The triage recipe identifies the branch and worktree in its header; `keel plan --epic <id>` shows the rollup, and `keel list --type issue --status in_progress` shows active claims that no longer appear on the frontier.
 
 Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by title/name while keeping `{1}` available for previews, editing (`become`), and `--accept-nth=1` output (requires `fzf` 0.59+ for `{N}` templates):
 
@@ -163,10 +165,12 @@ keel list --tsv | \
       --preview-wrap-sign='' \
       --bind 'enter:become(keel edit {1})'
 
-# Triage & claim open issues (shows kind, status, bucket, new-activity counts, and unblock leverage)
+# Triage & claim open Issues in this worktree
+worktree=$(git rev-parse --show-toplevel)
+branch=$(git branch --show-current)
 keel triage --tsv | \
   fzf --delimiter='\t' --with-nth='[{3}] [{4} · {5}] {7}' \
-      --header='Enter: edit | Alt-X: claim | Alt-P: context packet' \
+      --header="${branch:-detached HEAD} · ${worktree}"$'\nEnter: edit | Alt-X: claim | Alt-P: context packet' \
       --preview 'keel show --color always {1}' \
       --preview-window='right:60%:wrap-word' \
       --preview-wrap-sign='' \

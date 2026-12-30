@@ -23,6 +23,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		status         string
 		triage         string
 		claim          bool
+		unclaim        bool
 		actor          string
 		checkAC        []string
 		comment        string
@@ -73,6 +74,9 @@ func newUpdateCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
+			if unclaim && row.Type != string(model.TypeIssue) {
+				return failErr(opts, 2, errors.New("--unclaim applies to issues only"))
+			}
 
 			now := opts.Clock().UTC().Truncate(time.Second)
 
@@ -87,6 +91,16 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					return failErr(opts, 1, err)
 				}
 
+				if unclaim {
+					if claim || cmd.Flags().Changed("status") {
+						return failErr(opts, 2, errors.New("--unclaim cannot be combined with --claim or --status"))
+					}
+					if iss.Status == "closed" {
+						return failErr(opts, 2, errors.New("--unclaim cannot reopen a closed issue"))
+					}
+					iss.Status = "open"
+					iss.Assignee = ""
+				}
 				if claim {
 					if strings.TrimSpace(actor) == "" {
 						return failErr(opts, 2, errors.New("--claim requires --actor <name>"))
@@ -291,6 +305,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&status, "status", "", "set status (issue: open, in_progress, closed; system: active, deprecated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "set triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&claim, "claim", false, "claim issue (sets status: in_progress and assignee; requires --actor)")
+	cmd.Flags().BoolVar(&unclaim, "unclaim", false, "release an open or in-progress issue (clears assignee and sets status: open)")
 	cmd.Flags().StringVar(&actor, "actor", "", "actor name for --claim or --comment")
 	cmd.Flags().StringSliceVar(&checkAC, "check-ac", nil, "mark acceptance criteria done by 1-based index or substring (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&comment, "comment", "", "append a timestamped comment")

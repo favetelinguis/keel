@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-1. If the user passes a ticket reference, fetch it with `keel show <id>` and load its Context Packet with `keel context --issue <id>` (if any **Requirement** is omitted, raise `--budget` or run `keel show <req-id>` before editing). State the ticket's title, and claim it with `keel update <id> --claim --actor <name>`. If the reference is ambiguous, ask.
+1. For a referenced **Issue**, fetch it with `keel show <id>` and load `keel context --issue <id>` (if any **Requirement** is omitted, raise `--budget` or run `keel show <req-id>` before editing). If the reference is ambiguous, ask. Follow [Issue lifecycle](ISSUE-LIFECYCLE.md): confirm the worktree and commit the claim before coding. If working as a delegated `/implement-spec` implementer, verify the coordinator’s claim and leave Issue updates to the coordinator.
 
 2. Call the Skill tool with `tdd` at the pre-agreed seams. Work in vertical slices: run each test **red** before writing the minimal implementation to turn it green.
 
@@ -14,4 +14,4 @@ Implement the work described by the user in the spec or tickets.
 
 4. Commit your work to the current branch, then call the Skill tool with `code-review` and commit any fixes on top.
 
-5. For a `keel` ticket, verify each acceptance criterion and check it off (`keel update <id> --check-ac <n>`), close the issue (`keel close <id> --reason "<why>"`), and commit the closed issue record.
+5. For a Keel **Issue**, apply the lifecycle’s verify and close-or-handoff steps on the branch receiving the work. Delegated implementers return per-criterion evidence instead. Report what passed, what remains, and the branch and worktree path.
