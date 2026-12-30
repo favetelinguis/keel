@@ -1,0 +1,19 @@
+id: ISS-20261230-bfda
+type: issue
+kind: task
+title: Make implementation skills track worktree claims, evidence, and handoffs
+status: in_progress
+triage: ready-for-agent
+assignee: assistant
+system: install
+description: |
+  Make the integration worktree authoritative for epic execution and keep single-issue implementation consistent. Persist claims before work, check only verified acceptance criteria, and release unfinished work without unlocking dependents. Restore coverage of agreed behavior in specs and map issues to their parent outcomes. Document how to view the active worktree in Keel's picker.
+acceptance_criteria:
+  - text: The embedded and installed implementation skills describe the claim, evidence, handoff, and close lifecycle, including which worktree owns issue updates and how closing a issue advances the frontier.
+    done: false
+  - text: The embedded and installed planning skills retain agreed edge cases and map parent outcomes to child issues with explicit verification evidence.
+    done: false
+  - text: A CLI test confirms that claiming, handing off, and partially verifying an issue do not unlock its dependent; verifying and closing it does. The README picker identifies its branch and worktree.
+    done: false
+created_at: 2026-12-30T16:01:49Z
+updated_at: 2026-12-30T16:01:54Z
