@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/favetelinguis/keel/internal/graph"
 	"github.com/favetelinguis/keel/internal/index"
@@ -239,6 +240,15 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				sys, err := st.LoadSystem(row.ID)
 				if err != nil {
 					return failErr(opts, 1, err)
+				}
+				var unsupported []string
+				cmd.Flags().Visit(func(f *pflag.Flag) {
+					if !slices.Contains([]string{"title", "status", "summary", "scope", "depends-on"}, f.Name) {
+						unsupported = append(unsupported, "--"+f.Name)
+					}
+				})
+				if len(unsupported) > 0 {
+					return failErr(opts, 2, fmt.Errorf("flag(s) not applicable to a System: %s", strings.Join(unsupported, ", ")))
 				}
 				if cmd.Flags().Changed("title") {
 					sys.Title = strings.TrimSpace(title)

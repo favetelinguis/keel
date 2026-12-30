@@ -265,3 +265,51 @@ func declareSystems(t *testing.T, repo string, slugs ...string) {
 		addSystem(t, repo, slug, "sys/"+slug+".txt")
 	}
 }
+
+func TestSystemEdgeCases(t *testing.T) {
+	repo := initSystemRepo(t, "a.md")
+	assertNoError(t, os.MkdirAll(filepath.Join(repo, "vendor/mod"), 0o755))
+	writeRepoFile(t, repo, ".gitmodules", "[submodule \"m\"]\n\tpath = vendor/mod\n\turl = x\n")
+
+	t.Run("glob over uninitialized submodule anchors", func(t *testing.T) {
+		addSystem(t, repo, "sub", "vendor/mod/**")
+		assertContains(t, mustCLI(t, repo, "check"), "0 errors, 0 warnings")
+	})
+
+	t.Run("dot scopes the whole repository", func(t *testing.T) {
+		other := initSystemRepo(t, "plan.md")
+		addSystem(t, other, "all", ".")
+		assertContains(t, mustCLI(t, other, "check"), "0 errors, 0 warnings")
+		assertContains(t, mustCLI(t, other, "context", "--for", "plan.md"), "- all:")
+	})
+
+	t.Run("re-apply keeps deprecated status", func(t *testing.T) {
+		yml := "type: system\nslug: old\ntitle: Old\nsummary: s\nscope: [a.md]\n"
+		res := execCLIWithInput(t, repo, strings.NewReader(yml+"status: deprecated\n"), "apply", "-f", "-")
+		assertExitCode(t, res, 0)
+		id := sysIDPattern.FindString(res.Stdout)
+		assertExitCode(t, execCLIWithInput(t, repo, strings.NewReader("id: "+id+"\n"+yml), "apply", "-f", "-"), 0)
+		assertContains(t, mustCLI(t, repo, "show", id), "deprecated")
+	})
+
+	t.Run("update rejects flags a System does not have", func(t *testing.T) {
+		res := execCLI(t, repo, "update", "sub", "--triage", "ready-for-agent")
+		assertExitCode(t, res, 2)
+		assertContains(t, res.Stderr, "--triage")
+	})
+
+	t.Run("check reports a hand-written self-loop", func(t *testing.T) {
+		writeRepoFile(t, repo, ".keel/system/SYS-20260101-beef.yaml",
+			"id: SYS-20260101-beef\ntype: system\nslug: loop\ntitle: L\nstatus: active\nsummary: s\nscope: [a.md]\ndepends_on: [{system: loop, contract: c}]\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n")
+		res := execCLI(t, repo, "check")
+		assertExitCode(t, res, 1)
+		assertContains(t, res.Stderr, "cannot depend on itself")
+	})
+
+	t.Run("edit by id", func(t *testing.T) {
+		id := sysIDPattern.FindString(mustCLI(t, repo, "show", "sub"))
+		res := execCLIWithEnv(t, repo, []string{"EDITOR=true", "PATH=" + os.Getenv("PATH")}, "edit", id)
+		assertExitCode(t, res, 0)
+		assertContains(t, res.Stdout, "No changes")
+	})
+}

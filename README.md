@@ -108,13 +108,13 @@ keel check
 - `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
 - `keel context --issue <id>` / `--system <slug>` / `--review` — Assemble a Context Packet for an issue, subsystem, or code review.
 - `keel search <query> [--tsv]` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
-- `keel show <id|slug|term-name>` — Inspect any record by ID or canonical Term name.
+- `keel show <id|slug|term-name>` — Inspect any record by ID, System slug, or canonical Term name.
 - `keel list [--type issue|term|adr|req|system] [--tsv]` — List records (with uncapped `--tsv` for scripting and `fzf`).
 
 ### Work Tracking & Dependency-Graph Triage
 
 - `keel new <issue|term|adr|req|system>` — Create a new record (supports `--edit` and `--template`).
-- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`).
+- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`), update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`).
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
 - `keel ready [--tsv]` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
 - `keel triage [--brief | --next | --tsv]` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.

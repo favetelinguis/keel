@@ -48,9 +48,9 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		return assembleMap(systems, req.BudgetTokens), nil
 	}
 	if req.System != "" {
-		slugs, err := st.SystemSlugs()
-		if err != nil {
-			return Packet{}, err
+		var slugs []string
+		for _, s := range systems {
+			slugs = append(slugs, s.Slug)
 		}
 		if err := model.ValidateSystem(req.System, slugs); err != nil {
 			return Packet{}, err

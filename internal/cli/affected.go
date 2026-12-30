@@ -46,7 +46,7 @@ func newAffectedCommand(opts Options) *cobra.Command {
 
 			if jsonOut {
 				if affected == nil {
-					affected = []check.AffectedRequirement{}
+					affected = []check.AffectedRecord{}
 				}
 				enc := json.NewEncoder(opts.Stdout)
 				enc.SetIndent("", "  ")

@@ -145,3 +145,22 @@ func TestFormatPacketBudgetCompactionAndTruncation(t *testing.T) {
 		t.Errorf("expected explicit truncation footer, got:\n%s", tight.Text)
 	}
 }
+
+func TestRenderCompactsThenOmitsSystems(t *testing.T) {
+	var systems []contextpkt.SystemSummary
+	for _, slug := range []string{"alpha", "beta", "gamma"} {
+		systems = append(systems, contextpkt.SystemSummary{
+			Slug: slug, Title: slug, Summary: strings.Repeat("s", 120),
+			DependsOn: []model.Dependency{{System: "base", Contract: "calls"}},
+		})
+	}
+
+	compact := contextpkt.Render(contextpkt.Packet{Systems: systems, BudgetTokens: 40})
+	if compact.CompactedSystems != 3 || compact.OmittedSystems != 0 || !strings.Contains(compact.Text, "- gamma -> base\n") {
+		t.Fatalf("expected compaction only: %+v", compact)
+	}
+	omitted := contextpkt.Render(contextpkt.Packet{Systems: systems, BudgetTokens: 1})
+	if omitted.OmittedSystems != 2 || !strings.Contains(omitted.Text, "+2 more omitted; run keel show beta") {
+		t.Fatalf("expected omission footer: %+v", omitted)
+	}
+}

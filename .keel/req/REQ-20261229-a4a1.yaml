@@ -7,15 +7,15 @@ verification: automated
 derived_from:
   - ADR-20261229-4680
   - ADR-20261229-7d86
-summary: Mechanically verify **Store** integrity, two-layer **ADR** **Seal** immutability, **Requirement** file/symbol anchors, and policy rules via keel check.
+summary: Mechanically verify **Store** integrity, two-layer **ADR** **Seal** immutability, **Requirement** file/symbol anchors, **System** topology, and policy rules via keel check.
 flow:
   - Layer 1 verifies every accepted ADR canonical YAML matches its embedded SHA-256 Seal
   - Layer 2 diffs accepted ADRs against Git merge-base(HEAD, default_branch) to block edits, re-sealing, or deletion
   - 'Disk checker verifies Requirement scope globs, file paths, and optional Go #symbol anchors exist'
+  - System checker verifies slugs, scope[] anchors, depends_on edges, and membership
 must:
   - Fail keel check with actionable diagnostics on any tampered Seal, deleted accepted ADR, or broken anchor
-  - Fail on duplicate slugs, unanchored or unmatched System scope[], dangling depends_on, and unknown system values
-  - Apply policy severities to System dependency cycles and scope overlap
+  - Enforce the System topology invariants of REQ-20261230-15b7 with policy severities for cycles and scope overlap
   - Warn when an active Requirement derives from a superseded ADR
 dont:
   - Allow silent modification or deletion of accepted ADRs once merged to the default branch
@@ -31,6 +31,8 @@ implemented_by:
   - path: internal/check/system.go
     how: System anchoring, edge, cycle, overlap, and deprecation checks
 verified_by:
+  - path: internal/cli/system_test.go
+    how: End-to-end System topology check tests
   - path: internal/cli/check_test.go
     how: End-to-end keel check and Git ADR immutability tests
   - path: internal/check/symbol_test.go

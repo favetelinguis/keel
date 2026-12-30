@@ -8,7 +8,7 @@ derived_from:
   - ADR-20261229-02d0
   - ADR-20261229-42ff
   - ADR-20261229-693c
-summary: Persist every **Issue**, **Term**, **ADR**, and **Requirement** as a canonical YAML file under .keel/<type>/ and maintain a gitignored SQLite FTS5 **Index** rebuilt incrementally on each CLI run.
+summary: Persist every **Issue**, **Term**, **ADR**, **Requirement**, and **System** as a canonical YAML file under .keel/<type>/ and maintain a gitignored SQLite FTS5 **Index** rebuilt incrementally on each CLI run.
 flow:
   - CLI opens Store and checks .keel/index.db against YAML file mtimes and SHA-256 hashes
   - Changed or new YAML files are parsed, validated, and upserted into SQLite and FTS5 tables

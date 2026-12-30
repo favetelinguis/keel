@@ -67,7 +67,8 @@ func (t RepoTree) Anchored(pattern string) bool {
 	if strings.HasSuffix(strings.TrimSpace(pattern), "/") {
 		return slices.ContainsFunc(t.dirs, match) || slices.ContainsFunc(t.submodules, match)
 	}
-	return slices.ContainsFunc(t.Files, match) || slices.ContainsFunc(t.dirs, match) || slices.ContainsFunc(t.submodules, match)
+	return slices.ContainsFunc(t.Files, match) || slices.ContainsFunc(t.dirs, match) ||
+		slices.ContainsFunc(t.submodules, func(sub string) bool { return coversSubmodule(pattern, sub) })
 }
 
 // units returns the paths ownership is compared on: every file, plus empty
@@ -115,7 +116,8 @@ func (t RepoTree) Owns(scope []string, repoPath string) bool {
 			return true
 		}
 		for _, sub := range t.submodules {
-			if strings.HasPrefix(NormalizeRepoPath(repoPath), sub+"/") && MatchScope(pat, sub) {
+			target := NormalizeRepoPath(repoPath)
+			if (target == sub || strings.HasPrefix(target, sub+"/")) && coversSubmodule(pat, sub) {
 				return true
 			}
 		}
@@ -123,8 +125,17 @@ func (t RepoTree) Owns(scope []string, repoPath string) bool {
 	return false
 }
 
+// coversSubmodule reports whether pattern owns the submodule as a whole, so
+// that results do not depend on whether it is checked out.
+func coversSubmodule(pattern, sub string) bool {
+	return MatchScope(pattern, sub) || strings.TrimSuffix(strings.TrimSpace(pattern), "/**") == sub
+}
+
 // MatchScope is MatchGlob where a literal entry also covers everything beneath it.
 func MatchScope(pattern, repoPath string) bool {
+	if p := strings.TrimSpace(pattern); p == "." || p == "./" {
+		return NormalizeRepoPath(repoPath) != ""
+	}
 	if MatchGlob(pattern, repoPath) {
 		return true
 	}

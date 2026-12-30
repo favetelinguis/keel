@@ -10,8 +10,8 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-// AffectedRequirement is one affected record: an active Requirement or System.
-type AffectedRequirement struct {
+// AffectedRecord is one affected record: an active Requirement or System.
+type AffectedRecord struct {
 	ID           string   `json:"id"`
 	Type         string   `json:"type"`
 	Status       string   `json:"status"`
@@ -62,7 +62,7 @@ func GitChangedFiles(repoRoot, baseRef string) ([]string, error) {
 
 // FindAffectedRequirements returns all active Requirements whose implemented_by,
 // verified_by, or scope globs match at least one path in changedFiles.
-func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]AffectedRequirement, error) {
+func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]AffectedRecord, error) {
 	if len(changedFiles) == 0 {
 		return nil, nil
 	}
@@ -71,7 +71,7 @@ func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]Affecte
 		return nil, err
 	}
 
-	var affected []AffectedRequirement
+	var affected []AffectedRecord
 	for _, f := range files {
 		if f.Type != model.TypeReq {
 			continue
@@ -87,7 +87,7 @@ func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]Affecte
 		if len(matched) == 0 {
 			continue
 		}
-		affected = append(affected, AffectedRequirement{
+		affected = append(affected, AffectedRecord{
 			ID:           req.ID,
 			Type:         string(model.TypeReq),
 			Status:       string(req.Status),
@@ -140,7 +140,7 @@ func matchReqAgainstFiles(req model.Requirement, changedFiles []string) []string
 
 // FindAffectedSystems returns active Systems whose scope[] covers a changed file
 // (meta "direct"), followed by their 1-hop dependents (meta "used_by=<slugs>").
-func FindAffectedSystems(st *store.Store, changedFiles []string) ([]AffectedRequirement, error) {
+func FindAffectedSystems(st *store.Store, changedFiles []string) ([]AffectedRecord, error) {
 	if len(changedFiles) == 0 {
 		return nil, nil
 	}
@@ -153,8 +153,8 @@ func FindAffectedSystems(st *store.Store, changedFiles []string) ([]AffectedRequ
 		return nil, err
 	}
 
-	entry := func(s model.System, meta string) AffectedRequirement {
-		return AffectedRequirement{
+	entry := func(s model.System, meta string) AffectedRecord {
+		return AffectedRecord{
 			ID:     s.ID,
 			Type:   string(model.TypeSystem),
 			Status: string(s.Status),
@@ -164,7 +164,7 @@ func FindAffectedSystems(st *store.Store, changedFiles []string) ([]AffectedRequ
 		}
 	}
 
-	var direct, downstream []AffectedRequirement
+	var direct, downstream []AffectedRecord
 	hit := make(map[string]bool)
 	for _, s := range systems {
 		if s.Status != model.SystemStatusActive {

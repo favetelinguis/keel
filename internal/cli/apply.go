@@ -299,6 +299,9 @@ func applyRecordYAML(
 		existed := false
 		if existing, err := st.LoadSystem(sys.ID); err == nil {
 			existed = true
+			if sys.Status == "" {
+				sys.Status = existing.Status
+			}
 			if sys.CreatedAt.IsZero() {
 				sys.CreatedAt = existing.CreatedAt
 			}

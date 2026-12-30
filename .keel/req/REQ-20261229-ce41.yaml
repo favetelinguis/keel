@@ -7,7 +7,7 @@ verification: automated
 derived_from:
   - ADR-20261229-7d86
   - ADR-20261229-ba11
-summary: Dynamically assemble a single budget-capped **Context Packet** for file paths, an **Issue**, a **System**, or a Git diff without storing mutable-to-mutable links.
+summary: Dynamically assemble a single budget-capped **Context Packet** for file paths, an **Issue**, a **System**, a Git diff, or the whole **System** map without storing mutable-to-mutable links.
 flow:
   - Resolve owning Systems from scope[], issue.system, or --system and show 1-hop depends_on and used_by
   - Match active Requirements via scope globs, anchors, System filter, or synonym-expanded FTS5
