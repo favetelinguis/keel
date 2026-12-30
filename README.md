@@ -142,14 +142,16 @@ Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by ti
 keel list --tsv | \
   fzf --delimiter='\t' --with-nth='[{2}] {7}' \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap' \
+      --preview-window='right:60%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind 'enter:become(keel edit {1})'
 
 # Glossary lookup: scan canonical Term names only, preview definitions & Avoid lists
 keel list --type term --tsv | \
   fzf --delimiter='\t' --with-nth=7 \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:65%:wrap' \
+      --preview-window='right:65%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind 'enter:become(keel edit {1})'
 
 # Live FTS5 search-as-you-type (searches full bodies, ADR decisions, and term.avoid[] synonyms)
@@ -157,7 +159,8 @@ keel list --tsv | \
   fzf --disabled --delimiter='\t' --with-nth='[{2}] {7}  {5}' \
       --bind 'change:reload:[ -n {q} ] && keel search {q} --tsv || keel list --tsv' \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap' \
+      --preview-window='right:60%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind 'enter:become(keel edit {1})'
 
 # Triage & claim open issues (shows kind, status, bucket, new-activity counts, and unblock leverage)
@@ -165,7 +168,8 @@ keel triage --tsv | \
   fzf --delimiter='\t' --with-nth='[{3}] [{4} · {5}] {7}' \
       --header='Enter: edit | Alt-X: claim | Alt-P: context packet' \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap' \
+      --preview-window='right:60%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind "alt-x:execute-silent(keel update {1} --claim --actor \"$USER\")+reload(keel triage --tsv)" \
       --bind 'alt-p:preview(keel context --issue {1})' \
       --bind 'enter:become(keel edit {1})'
@@ -174,14 +178,16 @@ keel triage --tsv | \
 keel affected --tsv | \
   fzf --delimiter='\t' --with-nth='[{5}] {7}' \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap' \
+      --preview-window='right:60%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind 'enter:become(keel edit {1})'
 
 # Preview a Context Packet for any tracked file (Alt-R: --review invariants, Enter: edit file)
 git ls-files | \
   fzf --header='Enter: edit file | Alt-R: --review invariants' \
       --preview 'keel context --for {}' \
-      --preview-window='right:65%:wrap' \
+      --preview-window='right:65%:wrap-word' \
+      --preview-wrap-sign='' \
       --bind 'alt-r:preview(keel context --for {} --review)' \
       --bind 'enter:become(${EDITOR:-vi} {})'
 
@@ -189,8 +195,11 @@ git ls-files | \
 keel list --tsv | \
   fzf --delimiter='\t' --with-nth='[{2}] {7}' --accept-nth=1 \
       --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap'
+      --preview-window='right:60%:wrap-word' \
+      --preview-wrap-sign=''
 ```
+
+> **Tip:** For cleaner Markdown layout in the preview pane (margins, rendered headings/bold/code, and comfortable line width), install [`glow`](https://github.com/charmbracelet/glow) and pipe previews through it—for example `--preview 'keel show {1} | glow -w "$FZF_PREVIEW_COLUMNS" -'` or `--preview 'keel context --for {} | glow -w "$FZF_PREVIEW_COLUMNS" -'`.
 
 ---
 
