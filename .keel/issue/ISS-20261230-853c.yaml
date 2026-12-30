@@ -2,15 +2,21 @@ id: ISS-20261230-853c
 type: issue
 kind: task
 title: Show every local worktree in the default Frontier picker
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: assistant
 description: |
   Aggregate independent Keel Frontiers for the current repository's local worktrees. Keep duplicate Issue IDs qualified by worktree so preview and mutations use the selected state, not the launching pane's branch.
 acceptance_criteria:
   - text: The data helper exposes separate groups for local worktrees, preserving the different state of a shared Issue ID.
-    done: false
+    done: true
   - text: The personal Frontier shows all groups by default; preview and Issue actions use the selected row worktree. Other picker modes remain local to the launch context.
-    done: false
+    done: true
+comments:
+  - author: assistant
+    body: Verified real go-agent branch data with different states for the same Issue ID. In a disposable Git repository the default fzf view showed both copies, and the launcher claim action changed only the selected integration worktree. Non-Frontier rows retained the launcher directory. Bash and sh syntax checks and mise run check passed.
+    created_at: 2026-12-30T16:09:03Z
+close_reason: The default picker groups worktrees, and a disposable two-worktree test verified isolated claim routing.
+closed_at: 2026-12-30T16:09:03Z
 created_at: 2026-12-30T16:06:40Z
-updated_at: 2026-12-30T16:06:40Z
+updated_at: 2026-12-30T16:09:03Z
