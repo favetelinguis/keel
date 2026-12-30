@@ -263,7 +263,7 @@ updated_at: 2026-04-05T12:00:00Z
 type: req
 title: Broken Anchors
 status: active
-level: system
+level: behavior
 verification: automated
 summary: Broken anchors test.
 scope:

@@ -3,9 +3,11 @@ package contextpkt
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/favetelinguis/keel/internal/check"
 	"github.com/favetelinguis/keel/internal/index"
 	"github.com/favetelinguis/keel/internal/model"
 	"github.com/favetelinguis/keel/internal/store"
@@ -17,6 +19,7 @@ type Request struct {
 	IssueID      string
 	System       string
 	Review       bool
+	Map          bool // whole-repository System topology; excludes other selectors
 	BudgetTokens int
 }
 
@@ -37,12 +40,19 @@ var stopWords = map[string]bool{
 
 // Assemble loads entities from st/idx and builds a deterministic Context Packet.
 func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
-	cfg, err := st.LoadConfig()
+	systems, err := st.ListSystems()
 	if err != nil {
 		return Packet{}, err
 	}
+	if req.Map {
+		return assembleMap(systems, req.BudgetTokens), nil
+	}
 	if req.System != "" {
-		if err := model.ValidateSystem(req.System, cfg); err != nil {
+		slugs, err := st.SystemSlugs()
+		if err != nil {
+			return Packet{}, err
+		}
+		if err := model.ValidateSystem(req.System, slugs); err != nil {
 			return Packet{}, err
 		}
 	}
@@ -65,13 +75,39 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	extraADRIDs := make(map[string]bool)
 	var headingParts []string
 
+	var tree check.RepoTree
+	if len(systems) > 0 {
+		if tree, err = check.ScanRepoTree(st.RootDir()); err != nil {
+			return Packet{}, err
+		}
+	}
+	matched := make(map[string]bool) // slugs shown in the Systems section
+
 	if len(req.ForPaths) > 0 {
-		ranked = appendRankedUnique(ranked, RankForPaths(allReqs, req.ForPaths))
+		var owners []string
+		for _, s := range systems {
+			if s.Status != model.SystemStatusActive {
+				continue
+			}
+			for _, p := range req.ForPaths {
+				if tree.Owns(s.Scope, p) {
+					owners = append(owners, s.Slug)
+					matched[s.Slug] = true
+					break
+				}
+			}
+		}
+		ranked = appendRankedUnique(ranked, RankForPaths(allReqs, req.ForPaths, owners...))
 		headingParts = append(headingParts, "for "+strings.Join(req.ForPaths, ", "))
 	}
 
 	if req.IssueID != "" {
-		issueReqs, issueADRs, err := gatherForIssue(st, idx, req.IssueID, allReqs, reqByID, allTerms)
+		iss, err := st.LoadIssue(req.IssueID)
+		if err != nil {
+			return Packet{}, fmt.Errorf("load issue %s: %w", req.IssueID, err)
+		}
+		matched[iss.System] = true
+		issueReqs, issueADRs, err := gatherForIssue(idx, iss, allReqs, reqByID, allTerms, systems, tree)
 		if err != nil {
 			return Packet{}, err
 		}
@@ -83,7 +119,8 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	}
 
 	if req.System != "" {
-		ranked = appendRankedUnique(ranked, rankForSystem(allReqs, req.System))
+		matched[req.System] = true
+		ranked = appendRankedUnique(ranked, rankForSystem(allReqs, req.System, systems, tree))
 		headingParts = append(headingParts, "system "+req.System)
 	}
 
@@ -132,7 +169,16 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	})
 
 	// Build corpus of assembled requirements + ADRs to extract strictly referenced Terms.
-	corpus := buildTermScanCorpus(ranked, adrSummaries)
+	var summaries []SystemSummary
+	for _, s := range systems {
+		if s.Status != model.SystemStatusActive || !matched[s.Slug] {
+			continue
+		}
+		sum := summarizeSystem(s)
+		sum.UsedBy = model.UsedBy(systems, s.Slug)
+		summaries = append(summaries, sum)
+	}
+	corpus := buildTermScanCorpus(ranked, adrSummaries) + systemCorpus(summaries)
 	referencedTerms := ExtractReferencedTerms(corpus, allTerms)
 
 	heading := "# Context Packet"
@@ -147,6 +193,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 
 	return Packet{
 		Heading:      heading,
+		Systems:      summaries,
 		Requirements: ranked,
 		ADRs:         adrSummaries,
 		Terms:        referencedTerms,
@@ -187,37 +234,82 @@ func loadKnowledgeEntities(st *store.Store) ([]model.Requirement, []model.ADR, [
 	return reqs, adrs, terms, nil
 }
 
-func rankForSystem(allReqs []model.Requirement, system string) []RankedRequirement {
-	var out []RankedRequirement
-	for _, r := range allReqs {
-		if r.Status != model.ReqStatusActive || r.System != system {
+func summarizeSystem(s model.System) SystemSummary {
+	return SystemSummary{ID: s.ID, Slug: s.Slug, Title: s.Title, Summary: s.Summary, DependsOn: s.DependsOn}
+}
+
+func assembleMap(systems []model.System, budget int) Packet {
+	if budget <= 0 {
+		budget = DefaultBudgetTokens
+	}
+	pkt := Packet{Heading: "# Context Packet (map)", BudgetTokens: budget}
+	for _, s := range systems {
+		if s.Status != model.SystemStatusActive {
 			continue
 		}
-		out = append(out, RankedRequirement{
-			Requirement: r,
-			MatchReason: "system:" + system,
-			tier:        1,
+		sum := summarizeSystem(s)
+		sum.Scope = s.Scope
+		pkt.Systems = append(pkt.Systems, sum)
+	}
+	return pkt
+}
+
+func systemCorpus(systems []SystemSummary) string {
+	var b strings.Builder
+	for _, s := range systems {
+		b.WriteString("\n" + s.Title + "\n" + s.Summary)
+		for _, d := range append(slices.Clone(s.DependsOn), s.UsedBy...) {
+			b.WriteString("\n" + d.Contract)
+		}
+	}
+	return b.String()
+}
+
+// rankForSystem ranks the System's own active Requirements (tier 1), then
+// unscoped ones whose scope[] intersects the files the System covers (tier 2).
+func rankForSystem(allReqs []model.Requirement, system string, systems []model.System, tree check.RepoTree) []RankedRequirement {
+	var covered []string
+	for _, s := range systems {
+		if s.Slug == system && s.Status == model.SystemStatusActive {
+			covered = tree.Covered(s.Scope)
+		}
+	}
+	intersects := func(scope []string) bool {
+		return slices.ContainsFunc(scope, func(g string) bool {
+			return slices.ContainsFunc(covered, func(f string) bool { return check.MatchGlob(g, f) })
 		})
 	}
+
+	var out []RankedRequirement
+	for _, r := range allReqs {
+		if r.Status != model.ReqStatusActive {
+			continue
+		}
+		switch {
+		case r.System == system:
+			out = append(out, RankedRequirement{Requirement: r, MatchReason: "system:" + system, tier: 1})
+		case r.System == "" && intersects(r.Scope):
+			out = append(out, RankedRequirement{Requirement: r, MatchReason: "cross-system:" + system, tier: 2})
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
+		if out[i].tier != out[j].tier {
+			return out[i].tier < out[j].tier
+		}
 		return out[i].Requirement.ID < out[j].Requirement.ID
 	})
 	return out
 }
 
 func gatherForIssue(
-	st *store.Store,
 	idx *index.Index,
-	issueID string,
+	iss model.Issue,
 	allReqs []model.Requirement,
 	reqByID map[string]model.Requirement,
 	allTerms []model.Term,
+	systems []model.System,
+	tree check.RepoTree,
 ) ([]RankedRequirement, []string, error) {
-	iss, err := st.LoadIssue(issueID)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load issue %s: %w", issueID, err)
-	}
-
 	issueText := collectIssueText(iss)
 	var out []RankedRequirement
 	seen := make(map[string]bool)
@@ -268,7 +360,7 @@ func gatherForIssue(
 
 	// 3. Issue's declared system -> active requirements for that system.
 	if iss.System != "" {
-		for _, r := range rankForSystem(allReqs, iss.System) {
+		for _, r := range rankForSystem(allReqs, iss.System, systems, tree) {
 			addReq(r.Requirement, "issue-system:"+iss.System, 2)
 		}
 	}

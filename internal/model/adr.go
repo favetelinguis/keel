@@ -64,7 +64,7 @@ func (a ADR) ComputeSeal() (string, error) {
 }
 
 // Validate checks ADR schema invariants, brevity caps, and declared System membership.
-func (a ADR) Validate(cfg Config) error {
+func (a ADR) Validate(systems []string) error {
 	if err := ValidateID(a.ID, TypeADR); err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func (a ADR) Validate(cfg Config) error {
 	if n := utf8.RuneCountInString(a.Decision); n > MaxADRDecisionChars {
 		return fmt.Errorf("adr decision exceeds %d character cap (%d chars)", MaxADRDecisionChars, n)
 	}
-	if err := ValidateSystem(a.System, cfg); err != nil {
+	if err := ValidateSystem(a.System, systems); err != nil {
 		return err
 	}
 	for i, opt := range a.Options {

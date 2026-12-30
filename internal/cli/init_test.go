@@ -79,7 +79,7 @@ func TestInitFailsSafelyWhenAlreadyInitialized(t *testing.T) {
 	// Customize config.yaml and policy.yaml to ensure they are not overwritten.
 	cfgPath := filepath.Join(dir, ".keel", "config.yaml")
 	polPath := filepath.Join(dir, ".keel", "policy.yaml")
-	customCfg := "default_branch: trunk\nsystems:\n  - core\n"
+	customCfg := "default_branch: trunk\n"
 	customPol := "non_triage_labels:\n  - custom:*\n"
 	assertNoError(t, os.WriteFile(cfgPath, []byte(customCfg), 0o644))
 	assertNoError(t, os.WriteFile(polPath, []byte(customPol), 0o644))

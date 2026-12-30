@@ -20,7 +20,7 @@ func newAffectedCommand(opts Options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "affected",
-		Short: "List active Requirements affected by Git diff changes (advisory)",
+		Short: "List active Systems and Requirements affected by Git diff changes (advisory)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -37,6 +37,12 @@ func newAffectedCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
+
+			systems, err := check.FindAffectedSystems(st, changed)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			affected = append(systems, affected...)
 
 			if jsonOut {
 				if affected == nil {
@@ -56,15 +62,18 @@ func newAffectedCommand(opts Options) *cobra.Command {
 			}
 
 			if len(affected) == 0 {
-				_, _ = fmt.Fprintf(opts.Stdout, "No active requirements affected.\nNEXT: run `keel list --type req` to browse all requirements.\n")
+				_, _ = fmt.Fprintf(opts.Stdout, "No active systems or requirements affected.\nNEXT: run `keel list --type req` to browse all requirements.\n")
 				return nil
 			}
 
 			for _, r := range affected {
-				_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-16s %s (%s)\n",
-					r.ID, r.Meta, r.Title, strings.Join(r.MatchedFiles, ", "))
+				detail := strings.Join(r.MatchedFiles, ", ")
+				if len(r.DownstreamOf) > 0 {
+					detail = "downstream of " + strings.Join(r.DownstreamOf, ", ")
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-16s %s (%s)\n", r.ID, r.Meta, r.Title, detail)
 			}
-			_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel show <id>` to inspect an affected requirement.\n")
+			_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel show <id>` to inspect an affected record.\n")
 			return nil
 		},
 	}

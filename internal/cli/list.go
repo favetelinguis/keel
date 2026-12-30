@@ -99,8 +99,8 @@ func newListCommand(opts Options) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&entityType, "type", "", "filter by entity type (term, issue, adr, req)")
-	cmd.Flags().StringVar(&system, "system", "", "filter by declared system")
+	cmd.Flags().StringVar(&entityType, "type", "", "filter by entity type (term, issue, adr, req, system)")
+	cmd.Flags().StringVar(&system, "system", "", "filter by System slug")
 	cmd.Flags().StringVar(&status, "status", "", "filter by status (open, in_progress, closed)")
 	cmd.Flags().StringVar(&triage, "triage", "", "filter by triage state")
 	cmd.Flags().StringVar(&label, "label", "", "filter by label")

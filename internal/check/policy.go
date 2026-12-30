@@ -135,6 +135,11 @@ func checkGlossaryAvoid(ls *loadedStore, sev Severity, report *Report) {
 		scanTexts(la.adr.ID, la.path, adrProseTexts(la.adr))
 	}
 
+	// Mutable systems.
+	for _, l := range ls.systems {
+		scanTexts(l.system.ID, l.path, systemProseTexts(l.system))
+	}
+
 	// Mutable requirements.
 	for _, lr := range ls.reqs {
 		scanTexts(lr.req.ID, lr.path, reqProseTexts(lr.req))
@@ -176,7 +181,10 @@ func checkUndefinedBoldTerms(ls *loadedStore, sev Severity, report *Report) {
 		}
 	}
 
-	// Scan term, req, and draft adr records.
+	// Scan term, system, req, and draft adr records.
+	for _, l := range ls.systems {
+		scanBold(l.system.ID, l.path, systemProseTexts(l.system))
+	}
 	for _, lt := range ls.terms {
 		scanBold(lt.term.ID, lt.path, []string{lt.term.Definition})
 	}
@@ -189,6 +197,14 @@ func checkUndefinedBoldTerms(ls *loadedStore, sev Severity, report *Report) {
 		}
 		scanBold(la.adr.ID, la.path, adrProseTexts(la.adr))
 	}
+}
+
+func systemProseTexts(s model.System) []string {
+	texts := []string{s.Title, s.Summary}
+	for _, d := range s.DependsOn {
+		texts = append(texts, d.Contract)
+	}
+	return texts
 }
 
 func adrProseTexts(a model.ADR) []string {

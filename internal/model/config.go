@@ -2,15 +2,16 @@ package model
 
 // Config holds repository-level keel configuration stored in .keel/config.yaml.
 type Config struct {
-	DefaultBranch string   `yaml:"default_branch"`
-	Systems       []string `yaml:"systems,omitempty"`
+	DefaultBranch string `yaml:"default_branch"`
 }
 
 // CheckPolicy configures severity levels ("error", "warn", "off") for anti-drift lints.
 type CheckPolicy struct {
-	SupersededADRRef  string `yaml:"superseded_adr_ref"`
-	GlossaryAvoid     string `yaml:"glossary_avoid"`
-	UndefinedBoldTerm string `yaml:"undefined_bold_term"`
+	SupersededADRRef   string `yaml:"superseded_adr_ref"`
+	GlossaryAvoid      string `yaml:"glossary_avoid"`
+	UndefinedBoldTerm  string `yaml:"undefined_bold_term"`
+	SystemCycle        string `yaml:"system_cycle"`
+	SystemScopeOverlap string `yaml:"system_scope_overlap"`
 }
 
 // ClosePolicy configures closure gates for issues.
@@ -39,9 +40,11 @@ func DefaultConfig() Config {
 func DefaultPolicy() Policy {
 	return Policy{
 		Check: CheckPolicy{
-			SupersededADRRef:  "error",
-			GlossaryAvoid:     "error",
-			UndefinedBoldTerm: "warn",
+			SupersededADRRef:   "error",
+			GlossaryAvoid:      "error",
+			UndefinedBoldTerm:  "warn",
+			SystemCycle:        "warn",
+			SystemScopeOverlap: "warn",
 		},
 		ClosePolicy: ClosePolicy{
 			RequireAllAC:          true,

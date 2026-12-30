@@ -14,7 +14,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 4
+const schemaVersion = 5
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -453,6 +453,32 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: r.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		}, nil, nil
+	case model.TypeSystem:
+		sys, err := store.LoadSystemFile(f.Path)
+		if err != nil {
+			return EntityRow{}, nil, err
+		}
+		bodyParts := []string{sys.Slug, sys.Summary}
+		bodyParts = append(bodyParts, sys.Scope...)
+		for _, d := range sys.DependsOn {
+			bodyParts = append(bodyParts, d.System, d.Contract)
+		}
+		meta := ""
+		if len(sys.DependsOn) > 0 {
+			meta = fmt.Sprintf("deps=%d", len(sys.DependsOn))
+		}
+		return EntityRow{
+			ID:        sys.ID,
+			Type:      string(model.TypeSystem),
+			Status:    string(sys.Status),
+			Meta:      meta,
+			System:    sys.Slug,
+			Title:     sys.Title,
+			Body:      strings.Join(bodyParts, "\n"),
+			YAMLPath:  f.RelPath,
+			CreatedAt: sys.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			UpdatedAt: sys.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		}, nil, nil
 	default:
 		return EntityRow{}, nil, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
 	}
@@ -609,14 +635,16 @@ func (idx *Index) OpenChildIssues(parentID string) ([]string, error) {
 	return out, rows.Err()
 }
 
-// Resolve looks up an entity by exact ID or (for Terms) case-insensitive canonical name.
+// Resolve looks up an entity by exact ID, exact System slug, or (for Terms)
+// case-insensitive canonical name, in that order of precedence.
 func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
 	r, err := scanEntitySummaryRow(idx.db.QueryRow(`
 		SELECT id, type, kind, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities
-		WHERE id = ? OR (type = 'term' AND LOWER(title) = LOWER(?))
+		WHERE id = ? OR (type = 'system' AND system = ?) OR (type = 'term' AND LOWER(title) = LOWER(?))
+		ORDER BY CASE WHEN id = ? THEN 0 WHEN type = 'system' THEN 1 ELSE 2 END
 		LIMIT 1
-	`, idOrName, idOrName))
+	`, idOrName, idOrName, idOrName, idOrName))
 	if err == nil {
 		if err := idx.enrichRow(&r); err != nil {
 			return EntityRow{}, err

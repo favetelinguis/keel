@@ -549,3 +549,12 @@ func findSubcommand(parent *cobra.Command, name string) *cobra.Command {
 	}
 	return nil
 }
+
+func TestInstallSteersToSystemMap(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	mustCLI(t, repo, "install")
+	agents, err := os.ReadFile(filepath.Join(repo, "AGENTS.md"))
+	assertNoError(t, err)
+	assertContains(t, string(agents), "keel context --map", "`system`")
+}

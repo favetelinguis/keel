@@ -296,6 +296,106 @@ func LoadReqFile(path string) (model.Requirement, error) {
 	return r, nil
 }
 
+// SystemPath returns the canonical YAML file path for a System ID.
+func (s *Store) SystemPath(id string) string {
+	return filepath.Join(s.dir, string(model.TypeSystem), id+".yaml")
+}
+
+// SaveSystem atomically writes a System as canonical YAML under .keel/system/<id>.yaml,
+// refusing a slug already held by another System.
+func (s *Store) SaveSystem(sys model.System) (string, error) {
+	existing, err := s.ListSystems()
+	if err != nil {
+		return "", err
+	}
+	for _, other := range existing {
+		if other.Slug == sys.Slug && other.ID != sys.ID {
+			return "", fmt.Errorf("system slug %q is already used by %s", sys.Slug, other.ID)
+		}
+	}
+	dir := filepath.Join(s.dir, string(model.TypeSystem))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("create %s: %w", dir, err)
+	}
+	data, err := model.MarshalCanonicalYAML(sys)
+	if err != nil {
+		return "", fmt.Errorf("marshal system %s: %w", sys.ID, err)
+	}
+	path := s.SystemPath(sys.ID)
+	if err := writeFileAtomic(path, data); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// LoadSystem reads and parses a System YAML file by ID.
+func (s *Store) LoadSystem(id string) (model.System, error) {
+	return LoadSystemFile(s.SystemPath(id))
+}
+
+// LoadSystemFile reads and parses a System from an explicit YAML file path.
+func LoadSystemFile(path string) (model.System, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return model.System{}, err
+	}
+	var sys model.System
+	if err := yaml.Unmarshal(data, &sys); err != nil {
+		return model.System{}, fmt.Errorf("parse system %s: %w", path, err)
+	}
+	return sys, nil
+}
+
+// ListSystems loads all Systems sorted by slug, then ID.
+func (s *Store) ListSystems() ([]model.System, error) {
+	paths, err := filepath.Glob(filepath.Join(s.dir, string(model.TypeSystem), "*.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	var systems []model.System
+	for _, p := range paths {
+		sys, err := LoadSystemFile(p)
+		if err != nil {
+			return nil, err
+		}
+		systems = append(systems, sys)
+	}
+	sort.Slice(systems, func(i, j int) bool {
+		if systems[i].Slug != systems[j].Slug {
+			return systems[i].Slug < systems[j].Slug
+		}
+		return systems[i].ID < systems[j].ID
+	})
+	return systems, nil
+}
+
+// SystemSlugs returns the declared System slugs.
+func (s *Store) SystemSlugs() ([]string, error) {
+	systems, err := s.ListSystems()
+	if err != nil {
+		return nil, err
+	}
+	var slugs []string
+	for _, sys := range systems {
+		slugs = append(slugs, sys.Slug)
+	}
+	return slugs, nil
+}
+
+// ResolveSystem finds a System by SYS- ID or unique slug.
+func (s *Store) ResolveSystem(idOrSlug string) (model.System, error) {
+	systems, err := s.ListSystems()
+	if err != nil {
+		return model.System{}, err
+	}
+	for _, sys := range systems {
+		if sys.ID == idOrSlug || sys.Slug == idOrSlug {
+			return sys, nil
+		}
+	}
+	return model.System{}, fmt.Errorf("system %q not found", idOrSlug)
+}
+
 // EntityFile describes a YAML entity file discovered in the Store.
 type EntityFile struct {
 	Path    string
@@ -309,7 +409,7 @@ type EntityFile struct {
 
 // ScanEntityFiles discovers all canonical entity YAML files in .keel/<type>/*.yaml.
 func (s *Store) ScanEntityFiles() ([]EntityFile, error) {
-	types := []model.EntityType{model.TypeTerm, model.TypeIssue, model.TypeADR, model.TypeReq}
+	types := []model.EntityType{model.TypeTerm, model.TypeIssue, model.TypeADR, model.TypeReq, model.TypeSystem}
 	var files []EntityFile
 
 	for _, et := range types {

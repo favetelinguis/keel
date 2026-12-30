@@ -16,10 +16,7 @@ func setupContextFixture(t *testing.T) (repo string, ids map[string]string) {
 	if res.ExitCode != 0 {
 		t.Fatalf("init failed: %s", res.Stderr)
 	}
-	cfgYAML := "default_branch: main\nsystems:\n  - auth\n  - billing\n"
-	if err := os.WriteFile(filepath.Join(repo, ".keel", "config.yaml"), []byte(cfgYAML), 0o644); err != nil {
-		t.Fatalf("write config.yaml: %v", err)
-	}
+	declareSystems(t, repo, "auth", "billing")
 
 	// Create source files so anchors/scopes are grounded.
 	for _, rel := range []string{"internal/auth/login.go", "internal/auth/token.go", "internal/billing/invoice.go"} {
@@ -147,7 +144,7 @@ scope:
 title: Auth system lifecycle flow
 system: auth
 status: active
-level: system
+level: behavior
 verification: automated
 summary: End-to-end authentication flow across login and refresh endpoints.
 scope:
@@ -239,7 +236,7 @@ func TestContextSystemAndReviewFilter(t *testing.T) {
 		t.Errorf("did not expect auth req %s in billing context:\n%s", ids["req_exact"], res.Stdout)
 	}
 
-	// --for ... --review keeps review standards & invariants, excludes level: system automated.
+	// --for ... --review keeps review standards & invariants, excludes level: behavior automated.
 	res = execCLI(t, repo, "context", "--for", "internal/auth/login.go", "--review")
 	if res.ExitCode != 0 {
 		t.Fatalf("context --review failed: %s", res.Stderr)

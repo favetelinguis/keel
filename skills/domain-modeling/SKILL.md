@@ -1,11 +1,11 @@
 ---
 name: domain-modeling
-description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or superseding ADRs, or anchoring Requirements.
+description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or superseding ADRs, mapping Systems, or anchoring Requirements.
 ---
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and anchoring **Requirements** once decisions crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
+Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and anchoring **Requirements** once decisions crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`, `system`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
 
 ## Querying the existing model
 
@@ -15,6 +15,7 @@ Before introducing new vocabulary or decisions, inspect what already exists:
 keel list --type term --tsv
 keel list --type adr --tsv
 keel list --type req --tsv
+keel context --map           # every System, its scope, and its contracts
 keel search <query>          # also matches avoided synonyms
 keel context --for <path>    # requirements, ADRs, and terms relevant to a path
 ```
@@ -62,6 +63,17 @@ If any of the three is missing, skip the ADR. Confirm before sealing (`--accept`
 keel new adr "<decision>" --system "<system>"
 keel update <id> --accept    # seal once finalized
 ```
+
+### Map Systems when ownership or a contract settles
+
+When a bounded context gains a clear owner, or two of them turn out to talk (API, event, queue, submodule, document hand-off), record it on a **System**. `scope[]` takes files, directories, globs, or submodules; `depends_on[]` points from consumer to provider. Reverse edges are derived, so declare each contract once.
+
+```bash
+keel new system "<title>" --slug "<slug>" --summary "<what it owns>" --scope "<path>" --depends-on "<slug>|<contract>"
+keel update <slug> --status deprecated   # retire; sealed ADRs may keep naming it
+```
+
+Once any **System** exists, every `--system` value must be a declared slug.
 
 ### Anchor Requirements when invariants crystallise
 

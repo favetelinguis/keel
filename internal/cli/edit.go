@@ -20,7 +20,7 @@ import (
 
 func newEditCommand(opts Options) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "edit <id-or-term-name>",
+		Use:   "edit <id|slug|term-name>",
 		Short: "Edit a record in $EDITOR with visudo-style validation",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -44,17 +44,13 @@ func newEditCommand(opts Options) *cobra.Command {
 				return failErr(opts, 1, err)
 			}
 
-			cfg, err := st.LoadConfig()
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
 			pol, err := st.LoadPolicy()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
 
 			saved, summary, err := runValidatedEditorLoop(opts, "keel-edit-"+row.ID+"-*.yaml", initial, func(edited []byte) (string, error) {
-				return applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
+				return applyRecordYAML(st, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
 					ExpectedType: entityType,
 					ExpectedID:   row.ID,
 					Action:       "Updated",
@@ -104,6 +100,12 @@ func loadCanonicalForEdit(st *store.Store, entityType model.EntityType, id strin
 			return nil, err
 		}
 		return model.MarshalCanonicalYAML(rec)
+	case model.TypeSystem:
+		rec, err := st.LoadSystem(id)
+		if err != nil {
+			return nil, err
+		}
+		return model.MarshalCanonicalYAML(rec)
 	default:
 		return nil, fmt.Errorf("unsupported entity type %q", entityType)
 	}
@@ -114,17 +116,13 @@ func runNewWithEditor(opts Options, entityType model.EntityType, starter []byte)
 	if err != nil {
 		return failErr(opts, 1, err)
 	}
-	cfg, err := st.LoadConfig()
-	if err != nil {
-		return failErr(opts, 1, err)
-	}
 	pol, err := st.LoadPolicy()
 	if err != nil {
 		return failErr(opts, 1, err)
 	}
 
 	saved, summary, err := runValidatedEditorLoop(opts, "keel-new-"+string(entityType)+"-*.yaml", starter, func(edited []byte) (string, error) {
-		return applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
+		return applyRecordYAML(st, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
 			ExpectedType: entityType,
 			Action:       "Created",
 			Verb:         "edit",

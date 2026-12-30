@@ -35,8 +35,8 @@ func TestNewReqTemplate(t *testing.T) {
 	if doc["status"] != "active" {
 		t.Fatalf("expected status=active, got %v", doc["status"])
 	}
-	if doc["level"] != "system" {
-		t.Fatalf("expected level=system, got %v", doc["level"])
+	if doc["level"] != "behavior" {
+		t.Fatalf("expected level=behavior, got %v", doc["level"])
 	}
 	if doc["verification"] != "automated" {
 		t.Fatalf("expected verification=automated, got %v", doc["verification"])
@@ -55,8 +55,7 @@ func TestNewReqCreateAndApply(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
 
-	cfgPath := filepath.Join(repo, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: main\nsystems:\n  - core\n  - cli\n"), 0o644))
+	declareSystems(t, repo, "core", "cli")
 
 	t.Run("new req creates canonical YAML with creation-time ID", func(t *testing.T) {
 		res := execCLICustom(t, cli.Options{
@@ -65,7 +64,7 @@ func TestNewReqCreateAndApply(t *testing.T) {
 			Rand:    bytes.NewReader([]byte{0x12, 0x34}),
 		}, "new", "req", "Incremental SQLite Index Sync",
 			"--system", "core",
-			"--level", "system",
+			"--level", "behavior",
 			"--verification", "automated",
 			"--derived-from", "ADR-20260405-abcd",
 			"--summary", "Index rebuilds incrementally from YAML file mtimes and SHA-256 hashes.",
@@ -95,7 +94,7 @@ func TestNewReqCreateAndApply(t *testing.T) {
 		if doc["title"] != "Incremental SQLite Index Sync" {
 			t.Fatalf("unexpected title: %v", doc["title"])
 		}
-		if doc["level"] != "system" || doc["verification"] != "automated" || doc["status"] != "active" {
+		if doc["level"] != "behavior" || doc["verification"] != "automated" || doc["status"] != "active" {
 			t.Fatalf("unexpected metadata: level=%v verification=%v status=%v", doc["level"], doc["verification"], doc["status"])
 		}
 	})
@@ -127,7 +126,7 @@ type: req
 title: Incremental SQLite Index Sync (Updated)
 system: core
 status: deprecated
-level: system
+level: behavior
 verification: automated
 derived_from:
   - ADR-20260405-abcd
@@ -165,8 +164,7 @@ func TestReqShowListAndSearch(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
 
-	cfgPath := filepath.Join(repo, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: main\nsystems:\n  - core\n  - cli\n"), 0o644))
+	declareSystems(t, repo, "core", "cli")
 
 	// Create a system-level active req
 	sysRes := execCLICustom(t, cli.Options{
@@ -175,7 +173,7 @@ func TestReqShowListAndSearch(t *testing.T) {
 		Rand:    bytes.NewReader([]byte{0xaa, 0x01}),
 	}, "new", "req", "Index Rebuild Flow",
 		"--system", "core",
-		"--level", "system",
+		"--level", "behavior",
 		"--verification", "automated",
 		"--derived-from", "ADR-20260405-abcd",
 		"--summary", "Rebuilds SQLite FTS5 index from canonical YAML files.",
@@ -211,7 +209,7 @@ func TestReqShowListAndSearch(t *testing.T) {
 		for _, want := range []string{
 			"REQ-20260405-aa01",
 			"Index Rebuild Flow",
-			"system",
+			"behavior",
 			"automated",
 			"ADR-20260405-abcd",
 			"Scan YAML files",

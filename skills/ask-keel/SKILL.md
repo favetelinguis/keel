@@ -16,7 +16,7 @@ A **flow** is a path through the skills. Most paths run along one **main flow**,
 
 The route most work travels. You have an idea and want it built.
 
-1. **`/grill-with-docs`** sharpens the idea by interview. It is stateful, recording **Terms**, **ADRs**, and **Requirements** in `keel` as decisions crystallise.
+1. **`/grill-with-docs`** sharpens the idea by interview. It is stateful, recording **Terms**, **ADRs**, **Requirements**, and **Systems** in `keel` as decisions crystallise.
 2. **Branch: can you settle every question in conversation?** If a question needs a runnable answer (state, business logic, a UI you have to see), detour through a prototype, bridged by **`/handoff`** in both directions:
    - **`/handoff`** out, then open a fresh session against that handoff,
    - **`/prototype`** to answer the question with throwaway code,
@@ -55,7 +55,7 @@ A starting situation that generates work, then merges onto the main flow.
 
 Two model-invoked references that run *beneath* the other skills:
 
-- **`/domain-modeling`**: sharpen the project's *domain* language and record **Terms**, **ADRs**, and **Requirements** in `keel`.
+- **`/domain-modeling`**: sharpen the project's *domain* language and record **Terms**, **ADRs**, **Requirements**, and **Systems** in `keel`.
 - **`/codebase-design`**: the deep-module vocabulary (module, interface, depth, seam, adapter, leverage, locality) for designing a module's *shape*.
 
 ## Phase boundaries

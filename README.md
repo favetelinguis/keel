@@ -21,11 +21,11 @@ Keel solves all four with one static binary, zero sync commands, and mechanical 
 
 ## The 4-Layer Documentation Philosophy
 
-Keel is intentionally scoped to **four typed entities** (`issue`, `term`, `adr`, `req`) rather than becoming a sprawling wiki:
+Keel is intentionally scoped to **five typed entities** (`issue`, `term`, `adr`, `req`, `system`) rather than becoming a sprawling wiki:
 
 | Layer                         | Location                                 | What lives here                                                                                                          | How it stays honest                                                                                           |
 | ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| **1. Typed Knowledge & Work** | `.keel/` (`issue`, `term`, `adr`, `req`) | Priority-free issues, canonical domain terms (`avoid[]` synonyms), immutable sealed ADRs, and code-anchored requirements | `keel check` verifies SHA-256 ADR seals, Git base-ref immutability, file/symbol anchors, and glossary hygiene |
+| **1. Typed Knowledge & Work** | `.keel/` (`issue`, `term`, `adr`, `req`, `system`) | Priority-free issues, canonical domain terms (`avoid[]` synonyms), immutable sealed ADRs, code-anchored requirements, and a system topology | `keel check` verifies SHA-256 ADR seals, Git base-ref immutability, file/symbol anchors, and glossary hygiene |
 | **2. Procedural Workflows**   | `.agents/skills/`                        | Runbooks, engineering workflows, and tool recipes (installed via `keel install`)                                         | Embedded in the `keel` binary and updated idempotently                                                        |
 | **3. Mechanical Rules**       | Linters & CI (`golangci-lint`, tests)    | Formatting, import boundaries, type safety, and style rules                                                              | Enforced automatically on every build and commit                                                              |
 | **4. Human Orientation**      | Root `README.md` + `AGENTS.md`           | Project overview, quickstart, and a marker-fenced `keel` steering block                                                  | Zero internal Markdown docs (`docs/`, `GLOSSARY.md`, `.out-of-scope/`)                                        |
@@ -72,11 +72,17 @@ keel update <ADR-ID> --accept
 
 # Anchor a living Requirement to source files and tests
 keel new req "Incremental SQLite FTS5 Index" \
-  --level system \
+  --level behavior \
   --derived-from <ADR-ID> \
   --scope "internal/index/**" \
   --implemented-by "internal/index/index.go|Rebuilds FTS5 cache from file mtimes and hashes" \
   --verified-by "internal/cli/term_test.go|Synonym-aware FTS5 search tests"
+
+# Map a System: what it owns and what it relies on (reverse edges are derived)
+keel new system "Search Index" --slug index \
+  --summary "Ephemeral FTS5 cache rebuilt from the YAML store." \
+  --scope "internal/index/**" \
+  --depends-on "store|Reads canonical entity YAML"
 
 # Track a priority-free Issue sequenced by Triage State and blocking DAG
 keel new issue "Add symbol anchor verification" --triage ready-for-agent
@@ -93,21 +99,22 @@ keel check
 
 - `keel init [--install]` — Initialize `.keel/` in the current repository.
 - `keel install [--global] [--force] [--no-agents-md]` — Install embedded skills and maintain the `<!-- keel:begin -->` ... `<!-- keel:end -->` block in `AGENTS.md`.
-- `keel check [--base <ref>] [--json]` — Verify YAML schema, Layer 1 SHA-256 ADR seals, Layer 2 Git base-ref ADR immutability, Requirement file/Go-symbol anchors, and glossary/policy rules.
-- `keel affected [--base <ref>] [--tsv]` — List active Requirements affected by current Git diff changes.
+- `keel check [--base <ref>] [--json]` — Verify YAML schema, Layer 1 SHA-256 ADR seals, Layer 2 Git base-ref ADR immutability, Requirement file/Go-symbol anchors, System scope and `depends_on` integrity, and glossary/policy rules.
+- `keel affected [--base <ref>] [--tsv]` — List active Systems (plus 1-hop dependents) and Requirements affected by current Git diff changes.
 
 ### Knowledge & Context Packets
 
+- `keel context --map` — Show every active **System**, its scope, and its contracts.
 - `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
-- `keel context --issue <id>` / `--system <name>` / `--review` — Assemble a Context Packet for an issue, subsystem, or code review.
+- `keel context --issue <id>` / `--system <slug>` / `--review` — Assemble a Context Packet for an issue, subsystem, or code review.
 - `keel search <query> [--tsv]` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
-- `keel show <id|term-name>` — Inspect any record by ID or canonical Term name.
-- `keel list [--type issue|term|adr|req] [--tsv]` — List records (with uncapped `--tsv` for scripting and `fzf`).
+- `keel show <id|slug|term-name>` — Inspect any record by ID or canonical Term name.
+- `keel list [--type issue|term|adr|req|system] [--tsv]` — List records (with uncapped `--tsv` for scripting and `fzf`).
 
 ### Work Tracking & Dependency-Graph Triage
 
-- `keel new <issue|term|adr|req>` — Create a new record (supports `--edit` and `--template`).
-- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) or update/seal a draft ADR (`--accept`).
+- `keel new <issue|term|adr|req|system>` — Create a new record (supports `--edit` and `--template`).
+- `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--block-by`, `--check-ac`, `--comment`) update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`).
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
 - `keel ready [--tsv]` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
 - `keel triage [--brief | --next | --tsv]` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.
@@ -163,7 +170,7 @@ keel triage --tsv | \
       --bind 'alt-p:preview(keel context --issue {1})' \
       --bind 'enter:become(keel edit {1})'
 
-# Inspect active Requirements affected by your current Git diff
+# Inspect active Systems and Requirements affected by your current Git diff
 keel affected --tsv | \
   fzf --delimiter='\t' --with-nth='[{5}] {7}' \
       --preview 'keel show --color always {1}' \

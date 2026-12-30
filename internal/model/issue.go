@@ -72,7 +72,7 @@ func MatchingNonTriageLabel(labels []string, pol Policy) string {
 }
 
 // Validate checks schema invariants, triage policy, caps, and declared System membership.
-func (iss Issue) Validate(cfg Config, pol Policy) error {
+func (iss Issue) Validate(systems []string, pol Policy) error {
 	if err := ValidateID(iss.ID, TypeIssue); err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func (iss Issue) Validate(cfg Config, pol Policy) error {
 		}
 	}
 
-	if err := ValidateSystem(iss.System, cfg); err != nil {
+	if err := ValidateSystem(iss.System, systems); err != nil {
 		return err
 	}
 	if len(iss.Description) > MaxIssueDescriptionBytes {

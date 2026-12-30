@@ -30,7 +30,7 @@ func newCloseCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -100,7 +100,7 @@ func newCloseCommand(opts Options) *cobra.Command {
 			iss.ClosedAt = &now
 			iss.UpdatedAt = now
 
-			if err := iss.Validate(cfg, pol); err != nil {
+			if err := iss.Validate(systems, pol); err != nil {
 				return failErr(opts, 1, err)
 			}
 

@@ -2,7 +2,7 @@ id: REQ-20261229-569c
 type: req
 title: Per-entity YAML Store and incremental SQLite FTS5 Index
 status: active
-level: system
+level: behavior
 verification: automated
 derived_from:
   - ADR-20261229-02d0

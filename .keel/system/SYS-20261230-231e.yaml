@@ -1,0 +1,17 @@
+id: SYS-20261230-231e
+type: system
+slug: check
+title: Verification
+status: active
+summary: Store integrity, ADR seals, disk anchors, policy lints, and diff impact.
+scope:
+  - internal/check/**
+depends_on:
+  - system: store
+    contract: Loads every record from disk
+  - system: model
+    contract: Validates records against schema and policy
+  - system: graph
+    contract: Detects Issue cycles
+created_at: 2026-12-30T07:54:14Z
+updated_at: 2026-12-30T07:54:14Z

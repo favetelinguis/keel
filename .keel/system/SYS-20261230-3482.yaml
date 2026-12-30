@@ -1,0 +1,26 @@
+id: SYS-20261230-3482
+type: system
+slug: cli
+title: Command Line
+status: active
+summary: Cobra commands, flags, and output formats.
+scope:
+  - internal/cli/**
+  - cmd/**
+depends_on:
+  - system: store
+    contract: Opens the Store and saves records
+  - system: model
+    contract: Builds and validates records
+  - system: index
+    contract: Lists, searches, and resolves records
+  - system: graph
+    contract: Computes ready, triage, and plan views
+  - system: check
+    contract: Runs check and affected
+  - system: contextpkt
+    contract: Renders Context Packets
+  - system: install
+    contract: Runs keel install
+created_at: 2026-12-30T07:54:14Z
+updated_at: 2026-12-30T07:54:14Z

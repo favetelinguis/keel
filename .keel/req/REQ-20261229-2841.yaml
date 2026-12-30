@@ -2,7 +2,7 @@ id: REQ-20261229-2841
 type: req
 title: Issue Frontier, Triage State, and Dependency Graph
 status: active
-level: system
+level: behavior
 verification: automated
 derived_from:
   - ADR-20261229-c63f

@@ -16,11 +16,11 @@ const (
 	ReqStatusDeprecated ReqStatus = "deprecated"
 )
 
-// ReqLevel distinguishes high-level system flows from behavioral invariants/standards.
+// ReqLevel distinguishes behavioral flows from cross-cutting invariants/standards.
 type ReqLevel string
 
 const (
-	ReqLevelSystem    ReqLevel = "system"
+	ReqLevelBehavior  ReqLevel = "behavior"
 	ReqLevelInvariant ReqLevel = "invariant"
 )
 
@@ -49,7 +49,7 @@ type CodeAnchor struct {
 	How    string `yaml:"how" json:"how"`
 }
 
-// Requirement is a living specification of a system flow or behavioral invariant.
+// Requirement is a living specification of a behavioral flow or cross-cutting invariant.
 type Requirement struct {
 	ID            string          `yaml:"id" json:"id"`
 	Type          string          `yaml:"type" json:"type"`
@@ -72,7 +72,7 @@ type Requirement struct {
 }
 
 // Validate checks Requirement schema invariants, brevity caps, and declared System membership.
-func (r Requirement) Validate(cfg Config) error {
+func (r Requirement) Validate(systems []string) error {
 	if err := ValidateID(r.ID, TypeReq); err != nil {
 		return err
 	}
@@ -82,7 +82,7 @@ func (r Requirement) Validate(cfg Config) error {
 	if strings.TrimSpace(r.Title) == "" {
 		return errors.New("req title is required")
 	}
-	if err := ValidateSystem(r.System, cfg); err != nil {
+	if err := ValidateSystem(r.System, systems); err != nil {
 		return err
 	}
 	switch r.Status {
@@ -91,9 +91,9 @@ func (r Requirement) Validate(cfg Config) error {
 		return fmt.Errorf("invalid req status %q: expected %q or %q", r.Status, ReqStatusActive, ReqStatusDeprecated)
 	}
 	switch r.Level {
-	case ReqLevelSystem, ReqLevelInvariant:
+	case ReqLevelBehavior, ReqLevelInvariant:
 	default:
-		return fmt.Errorf("invalid req level %q: expected %q or %q", r.Level, ReqLevelSystem, ReqLevelInvariant)
+		return fmt.Errorf("invalid req level %q: expected %q or %q", r.Level, ReqLevelBehavior, ReqLevelInvariant)
 	}
 	switch r.Verification {
 	case ReqVerificationAutomated, ReqVerificationReview:

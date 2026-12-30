@@ -22,6 +22,7 @@ func newNewCommand(opts Options) *cobra.Command {
 		newNewIssueCommand(opts),
 		newNewADRCommand(opts),
 		newNewReqCommand(opts),
+		newNewSystemCommand(opts),
 	)
 	return cmd
 }
@@ -93,7 +94,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -126,7 +127,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 				CreatedAt: now,
 				UpdatedAt: now,
 			}
-			if err := iss.Validate(cfg, pol); err != nil {
+			if err := iss.Validate(systems, pol); err != nil {
 				return failErr(opts, 1, err)
 			}
 
@@ -143,7 +144,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringVar(&kind, "kind", "task", "issue kind (epic, feature, bug, task, chore, spike)")
 	cmd.Flags().StringVar(&parent, "parent", "", "optional parent issue ID")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "label(s) (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Issue YAML document to stdout without writing")
@@ -205,7 +206,7 @@ func newNewTermCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -225,7 +226,7 @@ func newNewTermCommand(opts Options) *cobra.Command {
 				CreatedAt:  now,
 				UpdatedAt:  now,
 			}
-			if err := term.Validate(cfg); err != nil {
+			if err := term.Validate(systems); err != nil {
 				return failErr(opts, 1, err)
 			}
 
@@ -242,7 +243,7 @@ func newNewTermCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringVarP(&definition, "definition", "d", "", "concise term definition (<=280 chars)")
 	cmd.Flags().StringSliceVar(&avoid, "avoid", nil, "avoided synonym(s) (repeatable or comma-separated)")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Term YAML document to stdout without writing")
 	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter Term YAML template in $EDITOR and validate on save")
 	return cmd
@@ -322,7 +323,7 @@ func newNewADRCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -346,7 +347,7 @@ func newNewADRCommand(opts Options) *cobra.Command {
 				CreatedAt:    now,
 				UpdatedAt:    now,
 			}
-			if err := adr.Validate(cfg); err != nil {
+			if err := adr.Validate(systems); err != nil {
 				return failErr(opts, 1, err)
 			}
 
@@ -362,7 +363,7 @@ func newNewADRCommand(opts Options) *cobra.Command {
 	}
 
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "concise decision rationale (<=1200 chars)")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "considered option in 'name:rationale' format (repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "consequence of the decision (repeatable)")
 	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "superseded ADR ID(s) (repeatable or comma-separated)")
@@ -424,7 +425,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "req [title]",
-		Short: "Create a new living Requirement (system flow or invariant)",
+		Short: "Create a new living Requirement (behavioral flow or invariant)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
@@ -436,7 +437,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 				}
 				sampleLevel := model.ReqLevel(level)
 				if sampleLevel == "" {
-					sampleLevel = model.ReqLevelSystem
+					sampleLevel = model.ReqLevelBehavior
 				}
 				sampleVerification := model.ReqVerification(verification)
 				if sampleVerification == "" {
@@ -454,7 +455,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 					Status:       model.ReqStatusActive,
 					Level:        sampleLevel,
 					Verification: sampleVerification,
-					Summary:      "Concise summary of the system flow or invariant (<=400 chars).",
+					Summary:      "Concise summary of the behavioral flow or invariant (<=400 chars).",
 					Flow:         []string{"Step 1: Describe the first step in the flow (<=160 chars)"},
 					Must:         []string{"Required behavioral invariant (<=200 chars)"},
 					Dont:         []string{"Prohibited behavior or anti-pattern (<=200 chars)"},
@@ -487,7 +488,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -530,7 +531,7 @@ func newNewReqCommand(opts Options) *cobra.Command {
 				CreatedAt:     now,
 				UpdatedAt:     now,
 			}
-			if err := req.Validate(cfg); err != nil {
+			if err := req.Validate(systems); err != nil {
 				return failErr(opts, 1, err)
 			}
 
@@ -545,9 +546,9 @@ func newNewReqCommand(opts Options) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&system, "system", "", "optional declared system")
+	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
 	cmd.Flags().StringVar(&status, "status", string(model.ReqStatusActive), "requirement status (active, deprecated)")
-	cmd.Flags().StringVar(&level, "level", string(model.ReqLevelSystem), "requirement level (system, invariant)")
+	cmd.Flags().StringVar(&level, "level", string(model.ReqLevelBehavior), "requirement level (behavior, invariant)")
 	cmd.Flags().StringVar(&verification, "verification", string(model.ReqVerificationAutomated), "verification mode (automated, review)")
 	cmd.Flags().StringSliceVar(&derivedFrom, "derived-from", nil, "parent ADR ID(s) (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&summary, "summary", "", "concise summary (<=400 chars)")

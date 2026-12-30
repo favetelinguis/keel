@@ -2,7 +2,6 @@ package check
 
 import (
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +15,7 @@ func checkRequirementsDisk(st *store.Store, ls *loadedStore, report *Report) err
 		return nil
 	}
 
-	repoFiles, err := collectRepoFiles(st.RootDir())
+	tree, err := ScanRepoTree(st.RootDir())
 	if err != nil {
 		return err
 	}
@@ -31,7 +30,7 @@ func checkRequirementsDisk(st *store.Store, ls *loadedStore, report *Report) err
 				continue
 			}
 			matched := false
-			for _, rf := range repoFiles {
+			for _, rf := range tree.Files {
 				if MatchGlob(g, rf) {
 					matched = true
 					break
@@ -119,27 +118,4 @@ func checkAnchorsOnDisk(repoRoot string, lr loadedReq, field string, anchors []m
 			}
 		}
 	}
-}
-
-func collectRepoFiles(repoRoot string) ([]string, error) {
-	var files []string
-	err := filepath.WalkDir(repoRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || name == store.DirName {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		rel, err := filepath.Rel(repoRoot, p)
-		if err != nil {
-			return err
-		}
-		files = append(files, NormalizeRepoPath(rel))
-		return nil
-	})
-	return files, err
 }

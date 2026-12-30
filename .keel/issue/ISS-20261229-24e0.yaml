@@ -1,0 +1,126 @@
+id: ISS-20261229-24e0
+type: issue
+kind: feature
+title: Add first-class System entity and topology map
+status: open
+triage: ready-for-agent
+labels:
+  - spec
+description: |
+  ## Problem Statement
+
+  Today a **System** in Keel is an ungrounded string listed in `.keel/config.yaml` (`systems: []`). It carries no ownership boundary, no repository file or directory anchors, and no record of how interconnected **System** records relate to one another.
+
+  For coding and planning agents working across interconnected systems, that leaves three blind spots that are hard or impossible to discover reliably from local files alone:
+  - **Ownership**: which **System** owns a given responsibility or file, so the agent does not patch or duplicate work in the wrong area.
+  - **Cross-system contracts**: how peer **System** records connect (including non-import boundaries such as HTTP APIs, events, queues, git submodules, or non-code planning documents).
+  - **Blast radius**: which downstream **System** records depend on the one being changed.
+
+  Meanwhile, `keel context --for <path>` cannot identify a file's **System** unless a fine-grained **Requirement** already matches that path, `keel context --system <slug>` misses cross-system (`system: ""`) **Requirement** invariants whose `scope[]` covers that **System**, and `Requirement.level: system` collides semantically with the **System** concept.
+
+  ## Solution
+
+  Promote **System** to a lean, topology-first fifth typed entity under `.keel/system/` (governed by accepted `ADR-20261229-ba11` and `ADR-20261229-7d86`) and remove `systems:` from `.keel/config.yaml`:
+  - Every active **System** is a flat peer bounded context with a uniform `SYS-YYYYMMDD-xxxx` ID, a unique kebab-case `slug`, a 1-line ownership `summary`, disk-verified `scope[]` (files, directories, globs, or git submodules, working equally for code and non-code planning repos), and directed `depends_on[]` edges (`{system, contract}`).
+  - Reverse `used_by` blast-radius edges are never stored; `keel show`, `keel context`, and `keel affected` compute 1-hop downstream dependents dynamically.
+  - `keel context --map` emits a deterministic, token-budgeted bird's-eye topology map of all active **System** records on demand (replacing hand-maintained architecture overview markdown), while `keel context --for`, `--issue`, and `--system` render a compact budgeted `## Systems` section with 1-hop upstream/downstream contracts and include intersecting cross-system (`system: ""`) **Requirement** records.
+  - `Requirement.level` renames from `system | invariant` to `behavior | invariant` so **System** has one unambiguous meaning across the **Store**.
+
+  ## User Stories
+
+  1. As an agent starting work in an unfamiliar multi-system repository, I want `keel context --map` to return a compact, token-budgeted topology of all active **System** records and their directed contracts, so that I immediately know where responsibilities live and how systems connect without reading the entire repository.
+  2. As an agent editing a repository path, I want `keel context --for <path>` to resolve the owning **System** directly via `System.scope[]` and show 1-hop `depends_on` and dynamically computed `used_by` contracts, so that I see ownership and blast radius even before fine-grained **Requirement** records exist for that path.
+  3. As an author in a non-code planning or operations repository, I want to anchor an active **System** to a Markdown file, directory, glob, or git submodule at whatever granularity fits my work, so that Keel works cleanly beyond software repositories.
+  4. As a maintainer enforcing repository-wide rules (such as "always use REST across services"), I want to keep `system:` optional on **Requirement** records with broad `scope[]` and have `keel context --system <slug>` automatically include intersecting unscoped **Requirement** records at tier 2, so that cross-system invariants apply everywhere without maintaining manual system lists.
+  5. As a developer reviewing a Git diff, I want `keel affected` to report directly touched active **System** records plus their 1-hop downstream `used_by` dependents alongside affected **Requirement** records, so that I spot cross-system contract impact before merging.
+  6. As a repository maintainer running `keel check`, I want Keel to verify **System** disk anchors, unique slugs, strict `system:` membership (once any **System** exists), dangling `depends_on` targets, and configurable `system_cycle` and `system_scope_overlap` policies while keeping historical sealed **ADR** records referencing `deprecated` **System** records valid, so that topology never silently rots.
+  7. As a human browsing Keel via `fzf` and `$EDITOR`, I want full CLI parity (`new system`, `show <id|slug>`, `update <id|slug>`, `edit <id|slug>`, `apply`, `list --type system --tsv`, and FTS5 `search`), so that managing **System** records feels identical to every other entity in the **Store**.
+
+  ## Implementation Decisions
+
+  ### Schema & Model (`internal/model`)
+  - Add `TypeSystem EntityType = "system"` with uniform creation-time ID prefix `SYS` (`SYS-YYYYMMDD-xxxx`, matching `ADR-20261229-693c`), stored at `.keel/system/<ID>.yaml`.
+  - Keep `System` ultra-lean and topology-first (no `non_goals`, `entrypoints`, `derived_from`, `sources`, or edge `via` path anchors; behavioral flows and rules stay in **Requirement** records):
+    ```yaml
+    id: SYS-20261229-a1b2
+    type: system
+    slug: index
+    title: SQLite FTS5 Index
+    status: active          # active | deprecated
+    summary: Ephemeral SQLite FTS5 search cache rebuilt from canonical YAML files. # <= 200 chars
+    scope:                  # mandatory when status == active: file, dir, glob, or git submodule
+      - internal/index/**
+    depends_on:             # optional <= 12 directed edges
+      - system: store
+        contract: Reads canonical entity YAML files and mtime/hash scans # <= 160 chars
+    created_at: 2026-12-29T23:00:00Z
+    updated_at: 2026-12-29T23:00:00Z
+    ```
+  - Enforce brevity and format caps in `System.Validate()`: `slug` required kebab-case (`^[a-z0-9]+(?:-[a-z0-9]+)*$`), `title` required, `status` in `{active, deprecated}`, `summary` required and `<= 200` runes, `depends_on` `<= 12` entries, each `depends_on[].system` non-empty kebab-case and `!= slug` (no self-dependency), each `depends_on[].contract` required and `<= 160` runes, no empty `scope[]` entries, and `scope[]` non-empty when `status == active`.
+  - Remove `Systems []string` from `model.Config` (`.keel/config.yaml`) cleanly per `REQ-20261229-b24c`. Replace `ValidateSystem(system, cfg)` with validation against loaded **System** slugs from the **Store**: when zero **System** records exist, any `system:` value is permitted; once at least one **System** record exists, every non-empty `system:` on `issue`, `term`, `adr`, and `req` must match a declared **System** `slug`.
+  - Add `SystemCycle` and `SystemScopeOverlap` (each `"error" | "warn" | "off"`, default `"warn"`) to `model.CheckPolicy` and `DefaultPolicy()`.
+  - Rename `ReqLevelSystem` (`"system"`) to `ReqLevelBehavior` (`"behavior"`) across `internal/model/req.go`, CLI flags/templates, **Context Packet** ranking, tests, and existing `.keel/req/*.yaml` files.
+
+  ### Store & Index (`internal/store`, `internal/index`)
+  - Extend `store.Store` with `SystemPath`, `SaveSystem`, `LoadSystem`, `LoadSystemFile`, `ResolveSystem(idOrSlug)` (resolving either `SYS-...` ID or unique `slug`), `ListSystems`, and `ScanEntityFiles()` support for `.keel/system/`.
+  - Extend `index.Index` to index `system` records: `status` = `active|deprecated`, `meta` = compact edge summary (e.g., `deps=N` when non-zero), `system` column (TSV column 6) = `slug`, `title` = `title`, and FTS5 `body` = `slug`, `summary`, `scope[]`, and `depends_on[].system` + `depends_on[].contract`. Keep the 7-column `--tsv` schema unchanged (`id, type, kind, status, meta, system, title`).
+
+  ### Verification & Diff Impact (`internal/check`)
+  - Load and validate all `system` files in `check.Run()`, enforcing unique `slug` across `.keel/system/` (rule `duplicate_system_slug`, severity `error`).
+  - Verify every `System.scope[]` entry on disk (supporting exact files, trailing-slash or plain directories, globs, and git submodules — including empty/uninitialized submodule directories present on disk or declared in `.gitmodules`). Report missing/unmatched entries as `system_scope_empty` (`error`) and active **System** records with no `scope[]` as `system_unanchored` (`error`).
+  - Verify `depends_on[].system` targets exist (`dangling_edge`, `error`), disallow self-loops, and run cycle detection on active **System** dependencies under `policy.check.system_cycle` (default `warn`).
+  - Check overlapping `scope[]` across active **System** records under `policy.check.system_scope_overlap` (default `warn`), comparing matched repository files (and directory/submodule anchors).
+  - Validate non-empty `system:` references on `issue`, `term`, `adr`, and `req` whenever `len(systems) > 0`: unknown `slug` is an `error`; active non-**ADR** records referencing a `deprecated` **System** emit a `warn` (`deprecated_system_ref`); accepted sealed **ADR** records referencing a `deprecated` **System** remain valid with zero error/warning.
+  - Extend `glossary_avoid` and `undefined_bold_term` lints to scan mutable **System** prose (`title`, `summary`, `depends_on[].contract`).
+  - Extend `check.Affected` (`keel affected`) to match changed Git paths against active `System.scope[]`, reporting directly affected **System** records plus their dynamically computed 1-hop downstream `used_by` dependents (annotated distinctly from direct hits) alongside affected **Requirement** records.
+
+  ### Context Packet & Topology Map (`internal/contextpkt`)
+  - Add `Map bool` to `contextpkt.Request` for `keel context --map`. When `--map` is requested, render a deterministic, token-budgeted whole-repo topology of all active **System** records sorted by `slug`: each entry shows `slug`, `title`, `scope[]`, 1-line `summary`, and directed `depends_on` edges (`-> <target>: <contract>`), compacting and omitting deterministically under `--budget` with explicit truncation footers.
+  - In `Assemble()` for `--for`, `--issue`, and `--system`:
+    - Resolve owning active **System** records directly via `System.scope[]` for `--for <path>`, via `iss.System` for `--issue`, and directly for `--system <slug>`.
+    - When `--for <path>` matches an owning **System**, also include tier-3 `level: behavior` **Requirement** records scoped to that **System** even if no **Requirement** directly anchored the file.
+    - When `--system <slug>` is requested, pull tier-1 active **Requirement** records with `req.System == <slug>` plus tier-2 active unscoped (`system == ""`) **Requirement** records whose `scope[]` matches at least one repository file covered by `<slug>`'s `scope[]` (so cross-system invariants surface automatically).
+    - Compute 1-hop upstream (`depends_on`) and dynamically derived 1-hop downstream (`used_by`) neighbors for each matched **System** and render a compact `## Systems` section at the top of the **Context Packet** within `--budget`.
+    - Include matched **System** prose (`title`, `summary`, `depends_on[].contract`) in the corpus scanned for referenced **Term** definitions.
+
+  ### CLI, Steering, Skills & Dogfooding (`internal/cli`, `templates/`, `skills/`, `.keel/`)
+  - Add `keel new system [title]` (supporting `--slug`, `--summary`, `--scope`, `--depends-on "<slug>|<contract>"`, `--status`, `--template`, `--edit`), `keel update <id|slug>` for **System** fields (including `--status active|deprecated`, `--summary`, `--scope`, `--depends-on`), and `id|slug` resolution in `keel show` (rendering 1-hop `DependsOn` and dynamically computed `UsedBy`) and `keel edit`.
+  - Support `type: system` in `keel apply`, `keel list --type system [--tsv]`, and `keel search`.
+  - Add `--map` flag to `keel context`.
+  - Update `templates/AGENTS-STEERING.md` to include `system` in `.keel/` entities and add `keel context --map` to the steering commands; update embedded `skills/` (`domain-modeling`, `writing-for-agents`, `ask-keel`, etc.) and sync `.agents/skills/` + `AGENTS.md` with `go run ./cmd/keel install --force`.
+  - Migrate existing `.keel/req/*.yaml` files from `level: system` to `level: behavior` and update `REQ-20261229-ce41` and `REQ-20261229-a4a1` (plus add/update a **Requirement** covering the **System** entity and topology checks).
+  - Dogfood `.keel/system/` in this repository by creating **System** records for Keel's own subsystems (`model`, `store`, `index`, `graph`, `contextpkt`, `check`, `install`, `cli`) with their real `scope[]` and `depends_on[]` contracts.
+
+  ## Testing Decisions
+
+  - **What makes a good test**: Follow `REQ-20261229-cc5c` — assert observable CLI behavior (stdout, stderr, exit codes, canonical YAML on disk, JSON/TSV contracts) through the top-level `execCLI` seam against real temporary Git repositories using pure Go stdlib `testing` with table-driven `t.Run` subtests, avoiding mocks of the filesystem or Git **Store**. Reserve narrow unit tests for dense combinatorial logic (such as **Context Packet** budget compaction/omission and scope intersection/cycle detection).
+  - **Seams to test**:
+    1. **Top-level black-box CLI seam (`internal/cli/execCLI`, new `internal/cli/system_test.go`)**: `new system` (`--template`, flags, validation caps, slug format), `apply` create/update, `show <id|slug>` (1-hop `DependsOn` + dynamic `UsedBy`), `update <id|slug>` (including deprecating a **System**), `edit <id|slug>`, `list --type system --tsv` (7-column schema with `slug` in col 6), `search` FTS5 over `summary`/`contract`, and non-code repo anchors (Markdown file, directory, glob, git submodule).
+    2. **Verification seam (`internal/cli/check_test.go`)**: `duplicate_system_slug`, `system_unanchored`, `system_scope_empty`, `dangling_edge` and self-loop on `depends_on`, configurable `system_cycle` and `system_scope_overlap` severities (`error`/`warn`/`off`), strict `system:` membership once any **System** exists vs. open when none exist, `deprecated` **System** warning on active non-**ADR** records while accepted sealed **ADR** records stay clean, and glossary lints scanning **System** prose.
+    3. **Context Packet & Affected seams (`internal/cli/context_test.go`, `internal/contextpkt/contextpkt_test.go`)**: `keel context --map` deterministic output and `--budget` compaction/omission; `keel context --for <path>` resolving owning **System** directly via `scope[]` (with and without fine-grained **Requirement** records) and rendering 1-hop `depends_on`/`used_by`; `keel context --system <slug>` pulling tier-1 system **Requirement** records + tier-2 intersecting unscoped (`system: ""`) cross-system invariants; `keel affected` reporting direct **System** hits and 1-hop downstream `used_by` dependents.
+    4. **Existing regression seams (`internal/cli/req_test.go`, `adr_test.go`, `term_test.go`, `dag_test.go`, `install_test.go`)**: migrate fixtures from `config.yaml` `systems:` to `.keel/system/` records and from `level: system` to `level: behavior`, and verify `keel install` writes the updated `AGENTS.md` steering block with `keel context --map`.
+  - **Prior art**: `internal/cli/cli_test.go` (`execCLI`, `initGitRepo`), `internal/cli/req_test.go`, `internal/cli/check_test.go`, `internal/cli/context_test.go`, and `internal/contextpkt/contextpkt_test.go`.
+
+  ## Out of Scope
+
+  - Hierarchical / nested parent-child sub-system trees (all **System** records are flat peers).
+  - Rich per-system prose documentation fields (`entrypoints`, `non_goals`, `derived_from`, `sources`, or mandatory edge `via` anchors).
+  - Transitive multi-hop neighbor expansion inside `keel context --for/--issue/--system` or `keel affected` (full topology lives in `keel context --map`).
+  - Language-specific static import parsing or AST-based automatic dependency extraction across codebases.
+  - Backwards-compatibility shims for `.keel/config.yaml`'s removed `systems:` key or `Requirement.level: system`.
+
+  ## Further Notes
+
+  - Governance **ADR** records and canonical **Term** updates are already committed on `main`: `ADR-20261229-ba11` (five-entity **Store**), `ADR-20261229-7d86` (disk-anchored **System** topology edges), `TERM-20261229-95f0` (**System**), and `TERM-20261229-9901` (**Requirement**).
+  - Before finishing implementation, run `go run ./cmd/keel install --force` after editing `skills/` and `templates/AGENTS-STEERING.md`, then verify the repository with `mise run check` (including `keel check` and `keel context --map` on the dogfooded `.keel/system/` records).
+acceptance_criteria:
+  - text: System entity (SYS-YYYYMMDD-xxxx) is implemented in model, store, index, and CLI (new, show, update, edit, apply, list, search) with config.yaml systems[] removed and Requirement.level renamed to behavior | invariant
+    done: false
+  - text: keel check enforces System disk anchoring (files, dirs, globs, git submodules), unique slugs, depends_on integrity, strict system membership when Systems exist (preserving deprecated Systems on sealed ADRs), configurable system_cycle and system_scope_overlap policies, and glossary lints
+    done: false
+  - text: keel context supports --map for budgeted full topology, resolves owning Systems via scope[] with 1-hop depends_on/used_by, includes intersecting unscoped cross-system Requirements in --system, and keel affected surfaces direct + 1-hop downstream Systems
+    done: false
+  - text: Embedded skills and templates/AGENTS-STEERING.md are updated and synced via keel install --force, Keel's own Systems are dogfooded in .keel/system/, and mise run check passes with black-box CLI and unit test coverage
+    done: false
+created_at: 2026-12-29T23:25:06Z
+updated_at: 2026-12-29T23:25:55Z

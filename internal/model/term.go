@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -15,20 +14,21 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// EntityType identifies one of the four canonical keel entity types.
+// EntityType identifies one of the five canonical keel entity types.
 type EntityType string
 
 const (
-	TypeTerm  EntityType = "term"
-	TypeIssue EntityType = "issue"
-	TypeADR   EntityType = "adr"
-	TypeReq   EntityType = "req"
+	TypeTerm   EntityType = "term"
+	TypeIssue  EntityType = "issue"
+	TypeADR    EntityType = "adr"
+	TypeReq    EntityType = "req"
+	TypeSystem EntityType = "system"
 )
 
 // MaxTermDefinitionChars is the maximum allowed rune length for Term.Definition.
 const MaxTermDefinitionChars = 280
 
-var idPattern = regexp.MustCompile(`^(TERM|ISS|ADR|REQ)-\d{8}-[0-9a-f]{4}$`)
+var idPattern = regexp.MustCompile(`^(TERM|ISS|ADR|REQ|SYS)-\d{8}-[0-9a-f]{4}$`)
 
 // IDPrefix returns the uppercase ID prefix for an EntityType.
 func IDPrefix(t EntityType) (string, error) {
@@ -41,6 +41,8 @@ func IDPrefix(t EntityType) (string, error) {
 		return "ADR", nil
 	case TypeReq:
 		return "REQ", nil
+	case TypeSystem:
+		return "SYS", nil
 	default:
 		return "", fmt.Errorf("unknown entity type %q", t)
 	}
@@ -87,7 +89,7 @@ type Term struct {
 }
 
 // Validate checks schema invariants, brevity caps, and declared System membership.
-func (t Term) Validate(cfg Config) error {
+func (t Term) Validate(systems []string) error {
 	if err := ValidateID(t.ID, TypeTerm); err != nil {
 		return err
 	}
@@ -103,7 +105,7 @@ func (t Term) Validate(cfg Config) error {
 	if n := utf8.RuneCountInString(t.Definition); n > MaxTermDefinitionChars {
 		return fmt.Errorf("term definition exceeds %d character cap (%d chars)", MaxTermDefinitionChars, n)
 	}
-	if err := ValidateSystem(t.System, cfg); err != nil {
+	if err := ValidateSystem(t.System, systems); err != nil {
 		return err
 	}
 	if t.CreatedAt.IsZero() {
@@ -111,17 +113,6 @@ func (t Term) Validate(cfg Config) error {
 	}
 	if t.UpdatedAt.IsZero() {
 		return errors.New("updated_at is required")
-	}
-	return nil
-}
-
-// ValidateSystem checks that system is declared in cfg.Systems when systems are configured.
-func ValidateSystem(system string, cfg Config) error {
-	if system == "" || len(cfg.Systems) == 0 {
-		return nil
-	}
-	if !slices.Contains(cfg.Systems, system) {
-		return fmt.Errorf("unknown system %q (declared systems: %s)", system, strings.Join(cfg.Systems, ", "))
 	}
 	return nil
 }

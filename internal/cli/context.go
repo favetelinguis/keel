@@ -18,6 +18,7 @@ func newContextCommand(opts Options) *cobra.Command {
 		issueID  string
 		system   string
 		review   bool
+		mapOut   bool
 		budget   int
 		jsonOut  bool
 	)
@@ -27,8 +28,12 @@ func newContextCommand(opts Options) *cobra.Command {
 		Short: "Assemble a deterministic, token-budgeted Context Packet",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if len(forPaths) == 0 && issueID == "" && system == "" && !review {
-				return failErr(opts, 1, errors.New("specify at least one of --for, --issue, --system, or --review"))
+			selected := len(forPaths) > 0 || issueID != "" || system != "" || review
+			if !selected && !mapOut {
+				return failErr(opts, 1, errors.New("specify at least one of --for, --issue, --system, --review, or --map"))
+			}
+			if selected && mapOut {
+				return failErr(opts, 2, errors.New("--map cannot be combined with --for, --issue, --system, or --review"))
 			}
 
 			st, err := store.Open(opts.WorkDir)
@@ -46,6 +51,7 @@ func newContextCommand(opts Options) *cobra.Command {
 				IssueID:      issueID,
 				System:       system,
 				Review:       review,
+				Map:          mapOut,
 				BudgetTokens: budget,
 			})
 			if err != nil {
@@ -67,7 +73,11 @@ func newContextCommand(opts Options) *cobra.Command {
 				return enc.Encode(payload)
 			}
 
-			if len(pkt.Requirements) == 0 && len(pkt.ADRs) == 0 {
+			if mapOut && len(pkt.Systems) == 0 {
+				_, _ = fmt.Fprint(opts.Stdout, "No active systems.\n")
+				return nil
+			}
+			if len(pkt.Requirements) == 0 && len(pkt.ADRs) == 0 && len(pkt.Systems) == 0 {
 				_, _ = fmt.Fprint(opts.Stdout, "No matching active requirements.\n")
 				return nil
 			}
@@ -79,8 +89,9 @@ func newContextCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringSliceVar(&forPaths, "for", nil, "file path(s) to assemble context for (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&issueID, "issue", "", "issue ID to dynamically assemble context for")
-	cmd.Flags().StringVar(&system, "system", "", "declared system to assemble active requirements for")
+	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts and active requirements for")
 	cmd.Flags().BoolVar(&review, "review", false, "filter to verification: review standards and affected invariants")
+	cmd.Flags().BoolVar(&mapOut, "map", false, "render the topology of all active Systems")
 	cmd.Flags().IntVar(&budget, "budget", contextpkt.DefaultBudgetTokens, "token budget cap for the context packet")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd

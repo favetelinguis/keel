@@ -1,12 +1,14 @@
 # Keel records
 
-The keel-specific branch of [`writing-for-agents`](SKILL.md): how its levers apply when authoring `.keel/` knowledge records (`term`, `adr`, `req`) and issue acceptance criteria. Everything else is the universal reference in `SKILL.md`.
+The keel-specific branch of [`writing-for-agents`](SKILL.md): how its levers apply when authoring `.keel/` knowledge records (`term`, `adr`, `req`, `system`) and issue acceptance criteria. Everything else is the universal reference in `SKILL.md`.
 
 `keel` enforces hard field-length caps mechanically on save and `keel check`. These rules cover the judgement calls those caps cannot catch, because `keel context` injects matched records directly into an agent's token-budgeted **Context Packet**.
 
 ## Front-load sentence 1
 
 `keel context` compacts lower-ranked `req.summary` entries to a short prefix and collapses parent `adr.decision` entries to a single line. Put the core invariant or decision in the first sentence so compacted packets stay self-contained without opening the full record.
+
+A `system.summary` names what the **System** owns; each `depends_on[].contract` names what the consumer relies on.
 
 ## Positive framing (`must[]` vs `dont[]`)
 

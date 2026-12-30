@@ -1,0 +1,27 @@
+id: REQ-20261230-15b7
+type: req
+title: System Entity and Topology Integrity
+status: active
+level: behavior
+verification: automated
+derived_from:
+  - ADR-20261229-ba11
+  - ADR-20261229-7d86
+summary: A **System** is a flat bounded context anchored on disk; only directed depends_on edges are stored and used_by is derived.
+must:
+  - Derive used_by at read time from active **System** records
+  - Require every non-empty system value to name a declared slug once any **System** exists
+scope:
+  - internal/model/system.go
+  - internal/check/system.go
+  - internal/check/scope.go
+implemented_by:
+  - path: internal/model/system.go
+    symbol: System
+    how: Schema, caps, and reverse edges
+verified_by:
+  - path: internal/cli/system_test.go
+    symbol: TestSystemCheck
+    how: End-to-end topology checks
+created_at: 2026-12-30T07:54:14Z
+updated_at: 2026-12-30T07:54:14Z

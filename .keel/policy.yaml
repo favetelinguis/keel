@@ -2,6 +2,8 @@ check:
     superseded_adr_ref: error
     glossary_avoid: error
     undefined_bold_term: warn
+    system_cycle: warn
+    system_scope_overlap: warn
 close_policy:
     require_all_ac: true
     min_close_reason_length: 20

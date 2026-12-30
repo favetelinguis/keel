@@ -15,7 +15,7 @@ func TestRankForPathsSpecificity(t *testing.T) {
 			Title:        "System-level auth flow",
 			System:       "auth",
 			Status:       model.ReqStatusActive,
-			Level:        model.ReqLevelSystem,
+			Level:        model.ReqLevelBehavior,
 			Verification: model.ReqVerificationAutomated,
 			Summary:      "Auth system overview.",
 			Scope:        []string{"docs/**"},
@@ -71,7 +71,7 @@ func TestRankForPathsSpecificity(t *testing.T) {
 		"REQ-20260418-0001", // exact implemented_by
 		"REQ-20260418-0002", // narrowest scope glob (internal/auth/*.go)
 		"REQ-20260418-0003", // broader scope glob (internal/**/*.go)
-		"REQ-20260418-0004", // matching system level: system
+		"REQ-20260418-0004", // matching system level: behavior
 	}
 	if len(ranked) != len(wantIDs) {
 		t.Fatalf("got %d ranked reqs, want %d: %+v", len(ranked), len(wantIDs), ranked)
@@ -111,7 +111,7 @@ func TestFormatPacketBudgetCompactionAndTruncation(t *testing.T) {
 			Requirement: model.Requirement{
 				ID:           "REQ-20260418-cccc",
 				Title:        "Tertiary System Flow",
-				Level:        model.ReqLevelSystem,
+				Level:        model.ReqLevelBehavior,
 				Verification: model.ReqVerificationAutomated,
 				Summary:      strings.Repeat("Tertiary system flow description with many words. ", 6),
 			},

@@ -2,7 +2,7 @@ id: REQ-20261229-a4a1
 type: req
 title: Store Verification Suite and Two-Layer ADR Immutability
 status: active
-level: system
+level: behavior
 verification: automated
 derived_from:
   - ADR-20261229-4680
@@ -14,6 +14,8 @@ flow:
   - 'Disk checker verifies Requirement scope globs, file paths, and optional Go #symbol anchors exist'
 must:
   - Fail keel check with actionable diagnostics on any tampered Seal, deleted accepted ADR, or broken anchor
+  - Fail on duplicate slugs, unanchored or unmatched System scope[], dangling depends_on, and unknown system values
+  - Apply policy severities to System dependency cycles and scope overlap
   - Warn when an active Requirement derives from a superseded ADR
 dont:
   - Allow silent modification or deletion of accepted ADRs once merged to the default branch
@@ -26,6 +28,8 @@ implemented_by:
     how: Layer 2 Git base-ref immutability enforcement for accepted ADRs
   - path: internal/check/req_disk.go
     how: Filesystem and Go symbol verification for Requirement anchors
+  - path: internal/check/system.go
+    how: System anchoring, edge, cycle, overlap, and deprecation checks
 verified_by:
   - path: internal/cli/check_test.go
     how: End-to-end keel check and Git ADR immutability tests

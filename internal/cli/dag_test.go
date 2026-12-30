@@ -32,11 +32,7 @@ func createIssueAt(t *testing.T, dir string, ts time.Time, randBytes [2]byte, ar
 func TestReadyFrontierAndFilters(t *testing.T) {
 	dir := initGitRepo(t)
 	assertExitCode(t, execCLI(t, dir, "init"), 0)
-	assertNoError(t, os.WriteFile(
-		filepath.Join(dir, ".keel", "config.yaml"),
-		[]byte("default_branch: main\nsystems:\n  - auth\n  - billing\n"),
-		0o644,
-	))
+	declareSystems(t, dir, "auth", "billing")
 
 	base := time.Date(2026, 4, 1, 10, 0, 0, 0, time.UTC)
 

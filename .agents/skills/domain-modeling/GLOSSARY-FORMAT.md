@@ -16,7 +16,7 @@ keel new term "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoi
 - **Keep definitions tight.** One or two sentences max. Define what it IS, not what it does.
 - **Bold other Terms inside a definition.** When a definition mentions another term, write it as `**Order**`, and let the sentence around it say how the two relate.
 - **Only include terms specific to this project's domain.** General programming concepts (timeouts, error types, utility patterns) don't belong.
-- **Scope with `--system`** when a repository has multiple bounded contexts or subsystems.
+- **Scope with `--system <slug>`** when the term belongs to one **System**.
 
 ## Requirements
 
@@ -29,4 +29,5 @@ keel new req "<Requirement>" --system "<system>" --implemented-by "<path>[#<symb
 ### Rules
 
 - **State a verifiable invariant**, not an implementation recipe.
+- **Pick the level.** `--level behavior` (default) describes a flow; `--level invariant` a cross-cutting rule. Omit `--system` on a rule spanning **Systems** and give it a broad `--scope`.
 - **Anchor to real code** (`path` or `path#symbol` with `|how` rationale) so `keel check` detects drift when anchored code moves or disappears and `keel context --for <path>` surfaces the requirement before edits.

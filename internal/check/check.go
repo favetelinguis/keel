@@ -1,6 +1,7 @@
 package check
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -54,10 +55,11 @@ func (r *Report) Add(d Diagnostic) {
 }
 
 type loadedStore struct {
-	terms  []loadedTerm
-	issues []loadedIssue
-	adrs   []loadedADR
-	reqs   []loadedReq
+	terms   []loadedTerm
+	issues  []loadedIssue
+	adrs    []loadedADR
+	reqs    []loadedReq
+	systems []loadedSystem
 
 	termByID  map[string]loadedTerm
 	issueByID map[string]loadedIssue
@@ -85,6 +87,11 @@ type loadedReq struct {
 	req  model.Requirement
 }
 
+type loadedSystem struct {
+	path   string
+	system model.System
+}
+
 // Run executes the full keel check verification suite against st.
 func Run(st *store.Store, opts Options) (*Report, error) {
 	cfg, err := st.LoadConfig()
@@ -97,7 +104,7 @@ func Run(st *store.Store, opts Options) (*Report, error) {
 	}
 
 	report := &Report{}
-	ls, err := loadAndValidateStore(st, cfg, pol, report)
+	ls, err := loadAndValidateStore(st, pol, report)
 	if err != nil {
 		return nil, err
 	}
@@ -111,13 +118,16 @@ func Run(st *store.Store, opts Options) (*Report, error) {
 	if err := checkRequirementsDisk(st, ls, report); err != nil {
 		return nil, err
 	}
+	if err := checkSystems(st, ls, pol, report); err != nil {
+		return nil, err
+	}
 	checkPolicyLints(ls, pol, report)
 
 	sortDiagnostics(report.Diagnostics)
 	return report, nil
 }
 
-func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, report *Report) (*loadedStore, error) {
+func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*loadedStore, error) {
 	files, err := st.ScanEntityFiles()
 	if err != nil {
 		return nil, err
@@ -160,6 +170,56 @@ func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, r
 		seenIDs[id] = relPath
 	}
 
+	// Systems first: every other record validates its system: against their slugs.
+	var slugs []string
+	seenSlugs := make(map[string]string)
+	for _, f := range files {
+		if f.Type != model.TypeSystem {
+			continue
+		}
+		rel := st.RelPath(f.Path)
+		sys, err := store.LoadSystemFile(f.Path)
+		if err != nil {
+			report.Add(Diagnostic{
+				Severity: SeverityError,
+				Rule:     "yaml_parse",
+				Path:     rel,
+				Message:  err.Error(),
+				Hint:     "fix invalid YAML syntax in " + rel,
+			})
+			continue
+		}
+		recordID(sys.ID, rel)
+		if err := sys.Validate(); err != nil {
+			rule := "schema"
+			if errors.Is(err, model.ErrSystemUnanchored) {
+				rule = "system_unanchored"
+			}
+			report.Add(Diagnostic{
+				Severity: SeverityError,
+				Rule:     rule,
+				ID:       sys.ID,
+				Path:     rel,
+				Message:  err.Error(),
+				Hint:     "fix schema violation in " + rel,
+			})
+		}
+		if prev, dup := seenSlugs[sys.Slug]; dup {
+			report.Add(Diagnostic{
+				Severity: SeverityError,
+				Rule:     "duplicate_system_slug",
+				ID:       sys.ID,
+				Path:     rel,
+				Message:  fmt.Sprintf("duplicate system slug %q (also defined in %s)", sys.Slug, prev),
+				Hint:     "give each System a unique slug",
+			})
+		} else {
+			seenSlugs[sys.Slug] = rel
+			slugs = append(slugs, sys.Slug)
+		}
+		ls.systems = append(ls.systems, loadedSystem{path: rel, system: sys})
+	}
+
 	for _, f := range files {
 		rel := st.RelPath(f.Path)
 		switch f.Type {
@@ -176,7 +236,7 @@ func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, r
 				continue
 			}
 			recordID(t.ID, rel)
-			if err := t.Validate(cfg); err != nil {
+			if err := t.Validate(slugs); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
 					Rule:     "schema",
@@ -205,7 +265,7 @@ func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, r
 				continue
 			}
 			recordID(iss.ID, rel)
-			if err := iss.Validate(cfg, pol); err != nil {
+			if err := iss.Validate(slugs, pol); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
 					Rule:     "schema",
@@ -234,7 +294,7 @@ func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, r
 				continue
 			}
 			recordID(a.ID, rel)
-			if err := a.Validate(cfg); err != nil {
+			if err := a.Validate(slugs); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
 					Rule:     "schema",
@@ -263,7 +323,7 @@ func loadAndValidateStore(st *store.Store, cfg model.Config, pol model.Policy, r
 				continue
 			}
 			recordID(r.ID, rel)
-			if err := r.Validate(cfg); err != nil {
+			if err := r.Validate(slugs); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
 					Rule:     "schema",

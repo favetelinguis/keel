@@ -1,0 +1,13 @@
+id: SYS-20261230-d3fb
+type: system
+slug: install
+title: Installer
+status: active
+summary: Ships embedded skills and the AGENTS.md steering block.
+scope:
+  - internal/install/**
+  - skills/**
+  - templates/**
+  - embed.go
+created_at: 2026-12-30T07:54:14Z
+updated_at: 2026-12-30T07:54:14Z

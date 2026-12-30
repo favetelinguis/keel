@@ -10,7 +10,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-// AffectedRequirement describes an active Requirement matched by one or more changed files.
+// AffectedRequirement is one affected record: an active Requirement or System.
 type AffectedRequirement struct {
 	ID           string   `json:"id"`
 	Type         string   `json:"type"`
@@ -19,6 +19,7 @@ type AffectedRequirement struct {
 	System       string   `json:"system,omitempty"`
 	Title        string   `json:"title"`
 	MatchedFiles []string `json:"matched_files"`
+	DownstreamOf []string `json:"downstream_of,omitempty"`
 }
 
 // GitChangedFiles returns sorted, deduplicated repo-relative paths from git diff --name-only.
@@ -135,4 +136,72 @@ func matchReqAgainstFiles(req model.Requirement, changedFiles []string) []string
 	}
 	sort.Strings(out)
 	return out
+}
+
+// FindAffectedSystems returns active Systems whose scope[] covers a changed file
+// (meta "direct"), followed by their 1-hop dependents (meta "used_by=<slugs>").
+func FindAffectedSystems(st *store.Store, changedFiles []string) ([]AffectedRequirement, error) {
+	if len(changedFiles) == 0 {
+		return nil, nil
+	}
+	systems, err := st.ListSystems()
+	if err != nil {
+		return nil, err
+	}
+	tree, err := ScanRepoTree(st.RootDir())
+	if err != nil {
+		return nil, err
+	}
+
+	entry := func(s model.System, meta string) AffectedRequirement {
+		return AffectedRequirement{
+			ID:     s.ID,
+			Type:   string(model.TypeSystem),
+			Status: string(s.Status),
+			Meta:   meta,
+			System: s.Slug,
+			Title:  s.Title,
+		}
+	}
+
+	var direct, downstream []AffectedRequirement
+	hit := make(map[string]bool)
+	for _, s := range systems {
+		if s.Status != model.SystemStatusActive {
+			continue
+		}
+		var matched []string
+		for _, f := range changedFiles {
+			if tree.Owns(s.Scope, f) {
+				matched = append(matched, f)
+			}
+		}
+		if len(matched) == 0 {
+			continue
+		}
+		e := entry(s, "direct")
+		e.MatchedFiles = matched
+		direct = append(direct, e)
+		hit[s.Slug] = true
+	}
+	for _, s := range systems {
+		if s.Status != model.SystemStatusActive || hit[s.Slug] {
+			continue
+		}
+		var of []string
+		for _, d := range s.DependsOn {
+			if hit[d.System] {
+				of = append(of, d.System)
+			}
+		}
+		if len(of) == 0 {
+			continue
+		}
+		sort.Strings(of)
+		e := entry(s, "used_by="+strings.Join(of, ","))
+		e.DownstreamOf = of
+		e.MatchedFiles = []string{}
+		downstream = append(downstream, e)
+	}
+	return append(direct, downstream...), nil
 }

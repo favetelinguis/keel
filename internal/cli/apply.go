@@ -42,16 +42,12 @@ func newApplyCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
 			pol, err := st.LoadPolicy()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
 
-			summary, err := applyRecordYAML(st, cfg, pol, opts.Clock().UTC().Truncate(time.Second), data, applyYAMLOptions{
+			summary, err := applyRecordYAML(st, pol, opts.Clock().UTC().Truncate(time.Second), data, applyYAMLOptions{
 				Verb:            "apply",
 				AllowGenerateID: true,
 				ApplyDefaults:   true,
@@ -81,7 +77,6 @@ type applyYAMLOptions struct {
 
 func applyRecordYAML(
 	st *store.Store,
-	cfg model.Config,
 	pol model.Policy,
 	now time.Time,
 	data []byte,
@@ -99,6 +94,11 @@ func applyRecordYAML(
 	}
 	if ao.ExpectedID != "" && header.ID != ao.ExpectedID {
 		return "", fmt.Errorf("cannot change record id from %q to %q", ao.ExpectedID, header.ID)
+	}
+
+	systems, err := st.SystemSlugs()
+	if err != nil {
+		return "", err
 	}
 
 	verb := ao.Verb
@@ -140,7 +140,7 @@ func applyRecordYAML(
 			term.CreatedAt = now
 		}
 		term.UpdatedAt = now
-		if err := term.Validate(cfg); err != nil {
+		if err := term.Validate(systems); err != nil {
 			return "", err
 		}
 		path, err := st.SaveTerm(term)
@@ -181,7 +181,7 @@ func applyRecordYAML(
 			iss.CreatedAt = now
 		}
 		iss.UpdatedAt = now
-		if err := iss.Validate(cfg, pol); err != nil {
+		if err := iss.Validate(systems, pol); err != nil {
 			return "", err
 		}
 		allIssues, err := st.LoadAllIssues()
@@ -230,7 +230,7 @@ func applyRecordYAML(
 			adr.CreatedAt = now
 		}
 		adr.UpdatedAt = now
-		if err := adr.Validate(cfg); err != nil {
+		if err := adr.Validate(systems); err != nil {
 			return "", err
 		}
 		path, err := st.SaveADR(adr)
@@ -264,7 +264,7 @@ func applyRecordYAML(
 				req.Status = model.ReqStatusActive
 			}
 			if req.Level == "" {
-				req.Level = model.ReqLevelSystem
+				req.Level = model.ReqLevelBehavior
 			}
 			if req.Verification == "" {
 				req.Verification = model.ReqVerificationAutomated
@@ -274,7 +274,7 @@ func applyRecordYAML(
 			req.CreatedAt = now
 		}
 		req.UpdatedAt = now
-		if err := req.Validate(cfg); err != nil {
+		if err := req.Validate(systems); err != nil {
 			return "", err
 		}
 		path, err := st.SaveReq(req)
@@ -283,6 +283,42 @@ func applyRecordYAML(
 		}
 		return fmt.Sprintf("%s req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
 			resolveAction(existed), req.ID, req.Title, st.RelPath(path), req.ID), nil
+
+	case model.TypeSystem:
+		var sys model.System
+		if err := yaml.Unmarshal(data, &sys); err != nil {
+			return "", fmt.Errorf("parse system YAML: %w", err)
+		}
+		if sys.ID == "" && ao.AllowGenerateID {
+			id, err := model.GenerateID(model.TypeSystem, now, ao.Rand)
+			if err != nil {
+				return "", err
+			}
+			sys.ID = id
+		}
+		existed := false
+		if existing, err := st.LoadSystem(sys.ID); err == nil {
+			existed = true
+			if sys.CreatedAt.IsZero() {
+				sys.CreatedAt = existing.CreatedAt
+			}
+		}
+		if ao.ApplyDefaults && sys.Status == "" {
+			sys.Status = model.SystemStatusActive
+		}
+		if sys.CreatedAt.IsZero() {
+			sys.CreatedAt = now
+		}
+		sys.UpdatedAt = now
+		if err := sys.Validate(); err != nil {
+			return "", err
+		}
+		path, err := st.SaveSystem(sys)
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("%s system %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+			resolveAction(existed), sys.ID, sys.Title, st.RelPath(path), sys.Slug), nil
 
 	default:
 		return "", fmt.Errorf("unsupported or missing entity type %q", header.Type)

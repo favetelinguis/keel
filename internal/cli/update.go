@@ -42,18 +42,23 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		supersedes   []string
 		sources      []string
 		accept       bool
+
+		// System flags
+		summary   string
+		scope     []string
+		dependsOn []string
 	)
 
 	cmd := &cobra.Command{
-		Use:   "update <id>",
-		Short: "Mutate an Issue or update/accept a draft ADR",
+		Use:   "update <id|slug>",
+		Short: "Mutate an Issue or System, or update/accept a draft ADR",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Open(opts.WorkDir)
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			cfg, err := st.LoadConfig()
+			systems, err := st.SystemSlugs()
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -140,7 +145,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				}
 
 				iss.UpdatedAt = now
-				if err := iss.Validate(cfg, pol); err != nil {
+				if err := iss.Validate(systems, pol); err != nil {
 					return failErr(opts, 1, err)
 				}
 				allIssues, err := st.LoadAllIssues()
@@ -212,7 +217,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					adr.Seal = seal
 				}
 
-				if err := adr.Validate(cfg); err != nil {
+				if err := adr.Validate(systems); err != nil {
 					return failErr(opts, 1, err)
 				}
 
@@ -230,14 +235,50 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
 				return nil
 
+			case string(model.TypeSystem):
+				sys, err := st.LoadSystem(row.ID)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				if cmd.Flags().Changed("title") {
+					sys.Title = strings.TrimSpace(title)
+				}
+				if cmd.Flags().Changed("status") {
+					sys.Status = model.SystemStatus(strings.TrimSpace(status))
+				}
+				if cmd.Flags().Changed("summary") {
+					sys.Summary = strings.TrimSpace(summary)
+				}
+				if cmd.Flags().Changed("scope") {
+					sys.Scope = cleanStrings(scope)
+				}
+				if cmd.Flags().Changed("depends-on") {
+					deps, err := parseDependencies(cleanStrings(dependsOn))
+					if err != nil {
+						return failErr(opts, 2, err)
+					}
+					sys.DependsOn = deps
+				}
+				sys.UpdatedAt = now
+				if err := sys.Validate(); err != nil {
+					return failErr(opts, 1, err)
+				}
+				path, err := st.SaveSystem(sys)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Updated system %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					sys.ID, sys.Slug, st.RelPath(path), sys.Slug)
+				return nil
+
 			default:
-				return failErr(opts, 1, fmt.Errorf("update currently supports issues and ADRs only (got %s %s)", row.Type, row.ID))
+				return failErr(opts, 1, fmt.Errorf("update currently supports issues, ADRs, and Systems only (got %s %s)", row.Type, row.ID))
 			}
 		},
 	}
 
 	// Issue flags
-	cmd.Flags().StringVar(&status, "status", "", "set status (open, in_progress, closed)")
+	cmd.Flags().StringVar(&status, "status", "", "set status (issue: open, in_progress, closed; system: active, deprecated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "set triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&claim, "claim", false, "claim issue (sets status: in_progress and assignee; requires --actor)")
 	cmd.Flags().StringVar(&actor, "actor", "", "actor name for --claim or --comment")
@@ -252,14 +293,19 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&causedBy, "caused-by", "", "set write-once caused_by issue ID")
 
 	// ADR flags
-	cmd.Flags().StringVar(&title, "title", "", "updated ADR title")
+	cmd.Flags().StringVar(&title, "title", "", "updated ADR or System title")
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "updated ADR decision (<=1200 chars)")
-	cmd.Flags().StringVar(&system, "system", "", "updated declared system")
+	cmd.Flags().StringVar(&system, "system", "", "updated declared System slug")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "replace considered options ('name:rationale', repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "replace consequences (repeatable)")
 	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "replace superseded ADR ID(s)")
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "replace inline sources ('url' or 'url|note', repeatable)")
 	cmd.Flags().BoolVar(&accept, "accept", false, "validate, transition draft ADR to accepted, and embed SHA-256 seal")
+
+	// System flags
+	cmd.Flags().StringVar(&summary, "summary", "", "updated System summary (<=200 chars)")
+	cmd.Flags().StringArrayVar(&scope, "scope", nil, "replace System scope[] (repeatable)")
+	cmd.Flags().StringArrayVar(&dependsOn, "depends-on", nil, "replace System depends_on[] ('slug|contract', repeatable)")
 	return cmd
 }
 

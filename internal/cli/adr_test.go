@@ -51,8 +51,7 @@ func TestNewADRCreateAndApply(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
 
-	cfgPath := filepath.Join(repo, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: main\nsystems:\n  - core\n  - cli\n"), 0o644))
+	declareSystems(t, repo, "core", "cli")
 
 	t.Run("new adr creates draft canonical YAML with creation-time ID", func(t *testing.T) {
 		res := execCLICustom(t, cli.Options{

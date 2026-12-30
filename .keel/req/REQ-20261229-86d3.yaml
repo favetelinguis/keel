@@ -2,7 +2,7 @@ id: REQ-20261229-86d3
 type: req
 title: Self-Contained Embedded Skills and AGENTS.md Steering Installer
 status: active
-level: system
+level: behavior
 verification: automated
 derived_from:
   - ADR-20261229-94a2

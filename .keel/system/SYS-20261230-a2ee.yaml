@@ -1,0 +1,13 @@
+id: SYS-20261230-a2ee
+type: system
+slug: store
+title: Canonical Store
+status: active
+summary: Reads and writes the canonical YAML files under .keel/.
+scope:
+  - internal/store/**
+depends_on:
+  - system: model
+    contract: Marshals and parses the typed records
+created_at: 2026-12-30T07:54:13Z
+updated_at: 2026-12-30T07:54:13Z

@@ -20,8 +20,8 @@ func newShowCommand(opts Options) *cobra.Command {
 	)
 
 	cmd := &cobra.Command{
-		Use:   "show <id-or-term-name>",
-		Short: "Inspect a record by ID or canonical Term name",
+		Use:   "show <id|slug|term-name>",
+		Short: "Inspect a record by ID, System slug, or canonical Term name",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -295,6 +295,48 @@ func newShowCommand(opts Options) *cobra.Command {
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "Path:         %s\n", row.YAMLPath)
 				_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel list --type req` to browse requirements or `keel affected` to check your diff.\n")
+				return nil
+
+			case string(model.TypeSystem):
+				sys, err := st.LoadSystem(row.ID)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				all, err := st.ListSystems()
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				usedBy := model.UsedBy(all, sys.Slug)
+				if jsonOut {
+					enc := json.NewEncoder(opts.Stdout)
+					enc.SetIndent("", "  ")
+					return enc.Encode(struct {
+						model.System
+						UsedBy []model.Dependency `json:"used_by,omitempty"`
+					}{sys, usedBy})
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(sys.ID), bold(sys.Title))
+				_, _ = fmt.Fprintf(opts.Stdout, "Slug:       %s\nStatus:     %s\nSummary:    %s\n", sys.Slug, sys.Status, sys.Summary)
+				if len(sys.Scope) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Scope:\n")
+					for _, g := range sys.Scope {
+						_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", g)
+					}
+				}
+				for _, group := range []struct {
+					name  string
+					edges []model.Dependency
+				}{{"DependsOn", sys.DependsOn}, {"UsedBy", usedBy}} {
+					if len(group.edges) == 0 {
+						continue
+					}
+					_, _ = fmt.Fprintf(opts.Stdout, "%s:\n", group.name)
+					for _, d := range group.edges {
+						_, _ = fmt.Fprintf(opts.Stdout, "  - %s: %s\n", d.System, d.Contract)
+					}
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Path:       %s\n", row.YAMLPath)
+				_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel context --system %s` for its Context Packet or `keel context --map` for the topology.\n", sys.Slug)
 				return nil
 
 			default:

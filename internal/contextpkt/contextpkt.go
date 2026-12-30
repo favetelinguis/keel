@@ -37,9 +37,21 @@ type TermDefinition struct {
 	Definition string `json:"definition"`
 }
 
+// SystemSummary is a System with its 1-hop contracts, as rendered in a packet.
+type SystemSummary struct {
+	ID        string             `json:"id"`
+	Slug      string             `json:"slug"`
+	Title     string             `json:"title"`
+	Summary   string             `json:"summary"`
+	Scope     []string           `json:"scope,omitempty"`
+	DependsOn []model.Dependency `json:"depends_on,omitempty"`
+	UsedBy    []model.Dependency `json:"used_by,omitempty"`
+}
+
 // Packet holds the assembled Context Packet before budget rendering.
 type Packet struct {
 	Heading      string              `json:"heading,omitempty"`
+	Systems      []SystemSummary     `json:"systems,omitempty"`
 	Requirements []RankedRequirement `json:"requirements"`
 	ADRs         []ADRSummary        `json:"adrs,omitempty"`
 	Terms        []TermDefinition    `json:"terms,omitempty"`
@@ -54,6 +66,9 @@ type RenderedPacket struct {
 	CompactedCount int    `json:"compacted_count"`
 	OmittedCount   int    `json:"omitted_count"`
 	FirstOmittedID string `json:"first_omitted_id,omitempty"`
+
+	CompactedSystems int `json:"compacted_systems,omitempty"`
+	OmittedSystems   int `json:"omitted_systems,omitempty"`
 }
 
 type globSpecificity struct {
@@ -119,8 +134,8 @@ func (a globSpecificity) narrowerThan(b globSpecificity) bool {
 // specificity order:
 //  1. exact implemented_by / verified_by path matches
 //  2. scope[] glob matches ordered narrowest-first
-//  3. matching System level: system requirements
-func RankForPaths(reqs []model.Requirement, paths []string) []RankedRequirement {
+//  3. level: behavior requirements of matching Systems, including owners
+func RankForPaths(reqs []model.Requirement, paths []string, owners ...string) []RankedRequirement {
 	normPaths := make([]string, 0, len(paths))
 	for _, p := range paths {
 		if np := check.NormalizeRepoPath(p); np != "" {
@@ -133,6 +148,9 @@ func RankForPaths(reqs []model.Requirement, paths []string) []RankedRequirement 
 
 	matched := make(map[string]RankedRequirement)
 	matchedSystems := make(map[string]bool)
+	for _, o := range owners {
+		matchedSystems[o] = true
+	}
 
 	for _, req := range reqs {
 		if req.Status != model.ReqStatusActive {
@@ -162,7 +180,7 @@ func RankForPaths(reqs []model.Requirement, paths []string) []RankedRequirement 
 		}
 	}
 
-	// Tier 3: matching System level: system requirements
+	// Tier 3: level: behavior requirements of matching Systems
 	for _, req := range reqs {
 		if req.Status != model.ReqStatusActive {
 			continue
@@ -170,7 +188,7 @@ func RankForPaths(reqs []model.Requirement, paths []string) []RankedRequirement 
 		if _, exists := matched[req.ID]; exists {
 			continue
 		}
-		if req.Level == model.ReqLevelSystem && req.System != "" && matchedSystems[req.System] {
+		if req.Level == model.ReqLevelBehavior && req.System != "" && matchedSystems[req.System] {
 			matched[req.ID] = RankedRequirement{
 				Requirement: req,
 				MatchReason: "system:" + req.System,
@@ -308,65 +326,123 @@ func Render(pkt Packet) RenderedPacket {
 		budget = DefaultBudgetTokens
 	}
 
-	// Start with all requirements in full mode: 2=full, 1=compact, 0=omitted.
-	modes := make([]int, len(pkt.Requirements))
-	for i := range modes {
-		modes[i] = 2
+	// Modes: 2=full, 1=compact, 0=omitted.
+	full := func(n int) []int {
+		m := make([]int, n)
+		for i := range m {
+			m[i] = 2
+		}
+		return m
 	}
+	modes := full(len(pkt.Requirements))
+	sysModes := full(len(pkt.Systems))
 
-	text := buildPacketText(pkt, modes)
+	text := buildPacketText(pkt, sysModes, modes)
 	tokens := EstimateTokens(text)
 
-	// Step 1: compact lower-ranked requirements from bottom up.
-	for i := len(modes) - 1; i >= 0 && tokens > budget; i-- {
-		modes[i] = 1
-		text = buildPacketText(pkt, modes)
-		tokens = EstimateTokens(text)
+	// Degrade lowest-ranked first until within budget: Requirements before the
+	// Systems section, compaction before omission, keeping one record of each.
+	degrade := func(m []int, to, keep int) {
+		for i := len(m) - 1; i >= keep && tokens > budget; i-- {
+			m[i] = to
+			text = buildPacketText(pkt, sysModes, modes)
+			tokens = EstimateTokens(text)
+		}
 	}
+	degrade(modes, 1, 0)
+	degrade(modes, 0, 1)
+	degrade(sysModes, 1, 0)
+	degrade(sysModes, 0, 1)
 
-	// Step 2: omit lower-ranked requirements from bottom up (keep at least 1 if possible,
-	// unless even 1 exceeds budget, in which case omit from bottom up down to 1).
-	for i := len(modes) - 1; i >= 1 && tokens > budget; i-- {
-		modes[i] = 0
-		text = buildPacketText(pkt, modes)
-		tokens = EstimateTokens(text)
+	out := RenderedPacket{
+		Text:         text,
+		Tokens:       tokens,
+		BudgetTokens: budget,
 	}
-
-	compacted := 0
-	omitted := 0
-	firstOmitted := ""
 	for i, m := range modes {
 		switch m {
 		case 1:
-			compacted++
+			out.CompactedCount++
 		case 0:
-			omitted++
-			if firstOmitted == "" {
-				firstOmitted = pkt.Requirements[i].Requirement.ID
+			out.OmittedCount++
+			if out.FirstOmittedID == "" {
+				out.FirstOmittedID = pkt.Requirements[i].Requirement.ID
 			}
 		}
 	}
+	for _, m := range sysModes {
+		switch m {
+		case 1:
+			out.CompactedSystems++
+		case 0:
+			out.OmittedSystems++
+		}
+	}
+	return out
+}
 
-	return RenderedPacket{
-		Text:           text,
-		Tokens:         tokens,
-		BudgetTokens:   budget,
-		CompactedCount: compacted,
-		OmittedCount:   omitted,
-		FirstOmittedID: firstOmitted,
+func writeSystems(b *strings.Builder, systems []SystemSummary, modes []int) {
+	if len(systems) == 0 {
+		return
+	}
+	b.WriteString("## Systems\n")
+	omitted, first := 0, ""
+	for i, s := range systems {
+		switch modes[i] {
+		case 2:
+			_, _ = fmt.Fprintf(b, "- %s: %s — %s\n", s.Slug, s.Title, s.Summary)
+			if len(s.Scope) > 0 {
+				_, _ = fmt.Fprintf(b, "  scope: %s\n", strings.Join(s.Scope, ", "))
+			}
+			for _, d := range s.DependsOn {
+				_, _ = fmt.Fprintf(b, "  -> %s: %s\n", d.System, d.Contract)
+			}
+			for _, d := range s.UsedBy {
+				_, _ = fmt.Fprintf(b, "  <- %s: %s\n", d.System, d.Contract)
+			}
+		case 1:
+			_, _ = fmt.Fprintf(b, "- %s", s.Slug)
+			for _, group := range []struct {
+				arrow string
+				edges []model.Dependency
+			}{{"->", s.DependsOn}, {"<-", s.UsedBy}} {
+				if len(group.edges) == 0 {
+					continue
+				}
+				names := make([]string, len(group.edges))
+				for j, d := range group.edges {
+					names[j] = d.System
+				}
+				_, _ = fmt.Fprintf(b, " %s %s", group.arrow, strings.Join(names, ", "))
+			}
+			b.WriteString("\n")
+		default:
+			omitted++
+			if first == "" {
+				first = s.Slug
+			}
+		}
+	}
+	if omitted > 0 {
+		_, _ = fmt.Fprintf(b, "+%d more omitted; run keel show %s or raise --budget\n", omitted, first)
 	}
 }
 
-func buildPacketText(pkt Packet, modes []int) string {
+func buildPacketText(pkt Packet, sysModes, modes []int) string {
 	var b strings.Builder
 	if pkt.Heading != "" {
 		b.WriteString(pkt.Heading)
 		b.WriteString("\n\n")
 	}
 
+	writeSystems(&b, pkt.Systems, sysModes)
+
 	omittedCount := 0
 	firstOmittedID := ""
 	if len(pkt.Requirements) > 0 {
+		if len(pkt.Systems) > 0 {
+			b.WriteString("\n")
+		}
 		b.WriteString("## Requirements\n")
 		for i, r := range pkt.Requirements {
 			switch modes[i] {

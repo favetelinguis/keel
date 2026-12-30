@@ -47,9 +47,7 @@ func TestNewTermCreateAndValidation(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
 
-	// Configure systems in .keel/config.yaml
-	cfgPath := filepath.Join(repo, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: main\nsystems:\n  - core\n  - cli\n"), 0o644))
+	declareSystems(t, repo, "core", "cli")
 
 	t.Run("creates canonical YAML with creation-time ID", func(t *testing.T) {
 		res := execCLICustom(t, cli.Options{
@@ -188,8 +186,7 @@ updated_at: 2026-04-05T10:00:00Z
 func TestListShowSearchAndIndexRebuild(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
-	cfgPath := filepath.Join(repo, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: main\nsystems:\n  - core\n  - cli\n"), 0o644))
+	declareSystems(t, repo, "core", "cli")
 
 	// Create two terms.
 	assertExitCode(t, execCLICustom(t, cli.Options{
@@ -226,7 +223,7 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		}
 
 		// --system filter + --tsv
-		tsvRes := execCLI(t, repo, "list", "--system", "core", "--tsv")
+		tsvRes := execCLI(t, repo, "list", "--type", "term", "--system", "core", "--tsv")
 		assertExitCode(t, tsvRes, 0)
 		if strings.Contains(tsvRes.Stdout, "NEXT:") {
 			t.Fatalf("NEXT: footer must be suppressed in --tsv mode:\n%s", tsvRes.Stdout)
@@ -256,7 +253,7 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		// --limit truncation hint
 		limRes := execCLI(t, repo, "list", "--limit", "1")
 		assertExitCode(t, limRes, 0)
-		if !strings.Contains(limRes.Stdout, "showing 1 of 2") {
+		if !strings.Contains(limRes.Stdout, "showing 1 of 4") {
 			t.Fatalf("expected truncation hint in stdout:\n%s", limRes.Stdout)
 		}
 	})
