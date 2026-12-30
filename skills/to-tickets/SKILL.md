@@ -39,25 +39,31 @@ Present the proposed breakdown as a numbered list showing **Title**, **Blocked b
 
 ### 5. Publish to `keel`
 
-Publish one `keel` issue per ticket in dependency order (blockers first), then wire `--block-by` edges referencing real `keel` IDs:
+Publish one `keel` issue per ticket in dependency order (blockers first) via `keel apply -f -` so `description` and structured `acceptance_criteria[]` land in one call (omit `id` to auto-generate it), then wire `--block-by` edges referencing real `keel` IDs:
 
 ```bash
-keel new issue "<Ticket title>" --triage ready-for-agent
+keel apply -f - <<'EOF'
+type: issue
+kind: task
+title: <Ticket title>
+triage: ready-for-agent
+parent: <spec-id>
+description: |
+  <What to build>
+acceptance_criteria:
+  - text: <verifiable criterion>
+    done: false
+EOF
 keel update <ticket-id> --block-by <blocker-id>
 ```
 
-If the source was an existing parent spec issue, link it with `--parent <spec-id>` and do NOT close or modify the parent issue.
+Omit `parent` when there is no parent spec issue; when linking to an existing parent spec issue, leave the parent issue unmodified. Put acceptance criteria in `acceptance_criteria[]` (not as Markdown checkboxes in `description`) so `keel update --check-ac` and `keel close` enforce them.
 
 <issue-template>
 
 ## What to build
 
 The end-to-end behaviour this ticket makes work, from the user's perspective, not a layer-by-layer implementation list.
-
-## Acceptance criteria
-
-- [ ] Criterion 1
-- [ ] Criterion 2
 
 </issue-template>
 

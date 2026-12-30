@@ -16,6 +16,8 @@ import (
 // Request specifies the selectors and options for assembling a Context Packet.
 type Request struct {
 	ForPaths     []string
+	Diff         bool
+	BaseRef      string
 	IssueID      string
 	System       string
 	Review       bool
@@ -83,13 +85,32 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	}
 	matched := make(map[string]bool) // slugs shown in the Systems section
 
-	if len(req.ForPaths) > 0 {
+	useDiff := req.Diff || strings.TrimSpace(req.BaseRef) != ""
+	effectivePaths := append([]string(nil), req.ForPaths...)
+	if useDiff {
+		changed, err := check.GitChangedFiles(st.RootDir(), req.BaseRef)
+		if err != nil {
+			return Packet{}, err
+		}
+		for _, p := range changed {
+			if !slices.Contains(effectivePaths, p) {
+				effectivePaths = append(effectivePaths, p)
+			}
+		}
+		if base := strings.TrimSpace(req.BaseRef); base != "" {
+			headingParts = append(headingParts, "diff vs "+base)
+		} else {
+			headingParts = append(headingParts, "diff")
+		}
+	}
+
+	if len(effectivePaths) > 0 {
 		var owners []string
 		for _, s := range systems {
 			if s.Status != model.SystemStatusActive {
 				continue
 			}
-			for _, p := range req.ForPaths {
+			for _, p := range effectivePaths {
 				if tree.Owns(s.Scope, p) {
 					owners = append(owners, s.Slug)
 					matched[s.Slug] = true
@@ -97,8 +118,10 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 				}
 			}
 		}
-		ranked = appendRankedUnique(ranked, RankForPaths(allReqs, req.ForPaths, owners...))
-		headingParts = append(headingParts, "for "+strings.Join(req.ForPaths, ", "))
+		ranked = appendRankedUnique(ranked, RankForPaths(allReqs, effectivePaths, owners...))
+		if len(req.ForPaths) > 0 {
+			headingParts = append(headingParts, "for "+strings.Join(req.ForPaths, ", "))
+		}
 	}
 
 	if req.IssueID != "" {
@@ -124,7 +147,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		headingParts = append(headingParts, "system "+req.System)
 	}
 
-	if len(req.ForPaths) == 0 && req.IssueID == "" && req.System == "" && req.Review {
+	if len(req.ForPaths) == 0 && !useDiff && req.IssueID == "" && req.System == "" && req.Review {
 		for _, r := range allReqs {
 			if r.Status != model.ReqStatusActive {
 				continue

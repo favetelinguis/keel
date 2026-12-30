@@ -105,7 +105,7 @@ keel check
 ### Knowledge & Context Packets
 
 - `keel context --map` — Show every active **System**, its scope, and its contracts.
-- `keel context --for <path>...` — Assemble a deterministic, token-budgeted **Context Packet** for specific files.
+- `keel context --for <path>...` / `--diff [--base <ref>]` — Assemble a deterministic, token-budgeted **Context Packet** for specific files or your Git diff.
 - `keel context --issue <id>` / `--system <slug>` / `--review` — Assemble a Context Packet for an issue, subsystem, or code review.
 - `keel search <query> [--tsv]` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
 - `keel show <id|slug|term-name>` — Inspect any record by ID, System slug, or canonical Term name.

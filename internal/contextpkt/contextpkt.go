@@ -318,52 +318,64 @@ func EstimateTokens(s string) int {
 	return (len(s) + 3) / 4
 }
 
-// Render formats a Context Packet within pkt.BudgetTokens, compacting lower-ranked
-// Requirements to 1-line summaries and omitting overflow with an explicit footer.
+type renderMode int
+
+const (
+	renderOmitted renderMode = iota
+	renderCompact
+	renderFull
+)
+
+// Render formats a Context Packet within pkt.BudgetTokens, compacting and
+// omitting lower-priority sections deterministically with explicit footers.
 func Render(pkt Packet) RenderedPacket {
 	budget := pkt.BudgetTokens
 	if budget <= 0 {
 		budget = DefaultBudgetTokens
 	}
 
-	// Modes: 2=full, 1=compact, 0=omitted.
-	full := func(n int) []int {
-		m := make([]int, n)
+	full := func(n int) []renderMode {
+		m := make([]renderMode, n)
 		for i := range m {
-			m[i] = 2
+			m[i] = renderFull
 		}
 		return m
 	}
-	modes := full(len(pkt.Requirements))
+	reqModes := full(len(pkt.Requirements))
 	sysModes := full(len(pkt.Systems))
+	adrModes := full(len(pkt.ADRs))
+	termModes := full(len(pkt.Terms))
 
-	text := buildPacketText(pkt, sysModes, modes)
+	text := buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
 	tokens := EstimateTokens(text)
 
-	// Degrade lowest-ranked first until within budget: Requirements before the
-	// Systems section, compaction before omission, keeping one record of each.
-	degrade := func(m []int, to, keep int) {
+	// Degrade lowest-priority content first so ADRs and Terms never starve Requirements.
+	degrade := func(m []renderMode, to renderMode, keep int) {
 		for i := len(m) - 1; i >= keep && tokens > budget; i-- {
 			m[i] = to
-			text = buildPacketText(pkt, sysModes, modes)
+			text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
 			tokens = EstimateTokens(text)
 		}
 	}
-	degrade(modes, 1, 0)
-	degrade(modes, 0, 1)
-	degrade(sysModes, 1, 0)
-	degrade(sysModes, 0, 1)
+	degrade(reqModes, renderCompact, 0)
+	degrade(adrModes, renderCompact, 0)
+	degrade(termModes, renderCompact, 0)
+	degrade(termModes, renderOmitted, 0)
+	degrade(adrModes, renderOmitted, 0)
+	degrade(reqModes, renderOmitted, 1)
+	degrade(sysModes, renderCompact, 0)
+	degrade(sysModes, renderOmitted, 1)
 
 	out := RenderedPacket{
 		Text:         text,
 		Tokens:       tokens,
 		BudgetTokens: budget,
 	}
-	for i, m := range modes {
+	for i, m := range reqModes {
 		switch m {
-		case 1:
+		case renderCompact:
 			out.CompactedCount++
-		case 0:
+		case renderOmitted:
 			out.OmittedCount++
 			if out.FirstOmittedID == "" {
 				out.FirstOmittedID = pkt.Requirements[i].Requirement.ID
@@ -372,16 +384,16 @@ func Render(pkt Packet) RenderedPacket {
 	}
 	for _, m := range sysModes {
 		switch m {
-		case 1:
+		case renderCompact:
 			out.CompactedSystems++
-		case 0:
+		case renderOmitted:
 			out.OmittedSystems++
 		}
 	}
 	return out
 }
 
-func writeSystems(b *strings.Builder, systems []SystemSummary, modes []int) {
+func writeSystems(b *strings.Builder, systems []SystemSummary, modes []renderMode) {
 	if len(systems) == 0 {
 		return
 	}
@@ -389,7 +401,7 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []int) {
 	omitted, first := 0, ""
 	for i, s := range systems {
 		switch modes[i] {
-		case 2:
+		case renderFull:
 			_, _ = fmt.Fprintf(b, "- %s: %s — %s\n", s.Slug, s.Title, s.Summary)
 			if len(s.Scope) > 0 {
 				_, _ = fmt.Fprintf(b, "  scope: %s\n", strings.Join(s.Scope, ", "))
@@ -400,7 +412,7 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []int) {
 			for _, d := range s.UsedBy {
 				_, _ = fmt.Fprintf(b, "  <- %s: %s\n", d.System, d.Contract)
 			}
-		case 1:
+		case renderCompact:
 			_, _ = fmt.Fprintf(b, "- %s", s.Slug)
 			for _, group := range []struct {
 				arrow string
@@ -428,7 +440,7 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []int) {
 	}
 }
 
-func buildPacketText(pkt Packet, sysModes, modes []int) string {
+func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []renderMode) string {
 	var b strings.Builder
 	if pkt.Heading != "" {
 		b.WriteString(pkt.Heading)
@@ -445,12 +457,12 @@ func buildPacketText(pkt Packet, sysModes, modes []int) string {
 		}
 		b.WriteString("## Requirements\n")
 		for i, r := range pkt.Requirements {
-			switch modes[i] {
-			case 2:
+			switch reqModes[i] {
+			case renderFull:
 				writeFullReq(&b, r)
-			case 1:
+			case renderCompact:
 				writeCompactReq(&b, r)
-			case 0:
+			case renderOmitted:
 				omittedCount++
 				if firstOmittedID == "" {
 					firstOmittedID = r.Requirement.ID
@@ -463,22 +475,54 @@ func buildPacketText(pkt Packet, sysModes, modes []int) string {
 	}
 
 	if len(pkt.ADRs) > 0 {
+		omittedADRs, firstADR := 0, ""
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
 		b.WriteString("## Parent ADRs\n")
-		for _, a := range pkt.ADRs {
-			_, _ = fmt.Fprintf(&b, "- %s: %s — %s\n", a.ID, a.Title, a.Rationale)
+		for i, a := range pkt.ADRs {
+			switch adrModes[i] {
+			case renderFull:
+				_, _ = fmt.Fprintf(&b, "- %s: %s — %s\n", a.ID, a.Title, a.Rationale)
+			case renderCompact:
+				_, _ = fmt.Fprintf(&b, "- %s: %s\n", a.ID, a.Title)
+			case renderOmitted:
+				omittedADRs++
+				if firstADR == "" {
+					firstADR = a.ID
+				}
+			}
+		}
+		if omittedADRs > 0 {
+			_, _ = fmt.Fprintf(&b, "+%d more omitted; run keel show %s or raise --budget\n", omittedADRs, firstADR)
 		}
 	}
 
 	if len(pkt.Terms) > 0 {
+		omittedTerms, firstTerm := 0, ""
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
 		b.WriteString("## Terms\n")
-		for _, t := range pkt.Terms {
-			_, _ = fmt.Fprintf(&b, "- %s **%s**: %s\n", t.ID, t.Name, t.Definition)
+		for i, t := range pkt.Terms {
+			switch termModes[i] {
+			case renderFull:
+				_, _ = fmt.Fprintf(&b, "- %s **%s**: %s\n", t.ID, t.Name, t.Definition)
+			case renderCompact:
+				def := strings.TrimSpace(t.Definition)
+				if len(def) > 60 {
+					def = strings.TrimSpace(def[:57]) + "..."
+				}
+				_, _ = fmt.Fprintf(&b, "- **%s**: %s\n", t.Name, def)
+			case renderOmitted:
+				omittedTerms++
+				if firstTerm == "" {
+					firstTerm = t.ID
+				}
+			}
+		}
+		if omittedTerms > 0 {
+			_, _ = fmt.Fprintf(&b, "+%d more omitted; run keel show %s or raise --budget\n", omittedTerms, firstTerm)
 		}
 	}
 

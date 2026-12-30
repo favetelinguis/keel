@@ -15,6 +15,8 @@ import (
 func newContextCommand(opts Options) *cobra.Command {
 	var (
 		forPaths []string
+		diffMode bool
+		baseRef  string
 		issueID  string
 		system   string
 		review   bool
@@ -28,12 +30,12 @@ func newContextCommand(opts Options) *cobra.Command {
 		Short: "Assemble a deterministic, token-budgeted Context Packet",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			selected := len(forPaths) > 0 || issueID != "" || system != "" || review
+			selected := len(forPaths) > 0 || diffMode || baseRef != "" || issueID != "" || system != "" || review
 			if !selected && !mapOut {
-				return failErr(opts, 1, errors.New("specify at least one of --for, --issue, --system, --review, or --map"))
+				return failErr(opts, 1, errors.New("specify at least one of --for, --diff, --base, --issue, --system, --review, or --map"))
 			}
 			if selected && mapOut {
-				return failErr(opts, 2, errors.New("--map cannot be combined with --for, --issue, --system, or --review"))
+				return failErr(opts, 2, errors.New("--map cannot be combined with --for, --diff, --base, --issue, --system, or --review"))
 			}
 
 			st, err := store.Open(opts.WorkDir)
@@ -48,6 +50,8 @@ func newContextCommand(opts Options) *cobra.Command {
 
 			pkt, err := contextpkt.Assemble(st, idx, contextpkt.Request{
 				ForPaths:     forPaths,
+				Diff:         diffMode,
+				BaseRef:      baseRef,
 				IssueID:      issueID,
 				System:       system,
 				Review:       review,
@@ -88,6 +92,8 @@ func newContextCommand(opts Options) *cobra.Command {
 	}
 
 	cmd.Flags().StringSliceVar(&forPaths, "for", nil, "file path(s) to assemble context for (repeatable or comma-separated)")
+	cmd.Flags().BoolVar(&diffMode, "diff", false, "assemble context for files changed in Git diff")
+	cmd.Flags().StringVar(&baseRef, "base", "", "git ref to diff against (implies --diff)")
 	cmd.Flags().StringVar(&issueID, "issue", "", "issue ID to dynamically assemble context for")
 	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts and active requirements for")
 	cmd.Flags().BoolVar(&review, "review", false, "filter to verification: review standards and affected invariants")

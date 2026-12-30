@@ -10,9 +10,9 @@ derived_from:
 summary: Dynamically assemble a single budget-capped **Context Packet** for file paths, an **Issue**, a **System**, a Git diff, or the whole **System** map without storing mutable-to-mutable links.
 flow:
   - Resolve owning Systems from scope[], issue.system, or --system and show 1-hop depends_on and used_by
-  - Match active Requirements via scope globs, anchors, System filter, or synonym-expanded FTS5
+  - Match active Requirements via scope globs, anchors, Git diff (--diff/--base), System filter, or synonym-expanded FTS5
   - Expand 1-hop parent ADRs from derived_from[] and auto-extract only referenced **Term** definitions
-  - Render deterministically within the requested token budget with clear truncation markers
+  - Render deterministically within the requested token budget, compacting ADRs and Terms before omitting Requirements
 must:
   - Produce deterministic output for identical Store state and flags
   - Include only Terms actually referenced in the assembled Systems, Requirements, and ADRs
@@ -25,15 +25,15 @@ scope:
   - internal/cli/context.go
 implemented_by:
   - path: internal/contextpkt/assemble.go
-    how: Dynamic retrieval of matched Requirements, parent ADRs, and referenced Terms
+    how: Dynamic retrieval of matched Systems, Requirements, parent ADRs, and referenced Terms
   - path: internal/contextpkt/contextpkt.go
     how: Deterministic token-budgeted Context Packet rendering
 verified_by:
   - path: internal/contextpkt/contextpkt_test.go
-    how: Unit tests for budget truncation and deterministic packet assembly
+    how: Unit tests for budget truncation, ADR/Term degradation, and deterministic packet assembly
   - path: internal/cli/context_test.go
-    how: CLI integration tests for --for, --issue, --system, and --review modes
+    how: CLI integration tests for --for, --diff/--base, --issue, --system, and --review modes
   - path: internal/cli/system_test.go
     how: CLI tests for --map, System resolution, and cross-system Requirements
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2026-12-29T19:52:02Z
+updated_at: 2026-12-30T08:10:13Z

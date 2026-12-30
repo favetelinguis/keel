@@ -164,3 +164,47 @@ func TestRenderCompactsThenOmitsSystems(t *testing.T) {
 		t.Fatalf("expected omission footer: %+v", omitted)
 	}
 }
+
+func TestRenderDoesNotLetADRsAndTermsStarveRequirements(t *testing.T) {
+	var reqs []contextpkt.RankedRequirement
+	for _, id := range []string{"REQ-20260418-0001", "REQ-20260418-0002", "REQ-20260418-0003", "REQ-20260418-0004"} {
+		reqs = append(reqs, contextpkt.RankedRequirement{
+			Requirement: model.Requirement{
+				ID: id, Title: "Requirement " + id, Level: model.ReqLevelBehavior,
+				Verification: model.ReqVerificationAutomated, Summary: "Concise invariant summary.",
+			},
+		})
+	}
+	var adrs []contextpkt.ADRSummary
+	for _, id := range []string{"ADR-20260418-0001", "ADR-20260418-0002", "ADR-20260418-0003", "ADR-20260418-0004", "ADR-20260418-0005"} {
+		adrs = append(adrs, contextpkt.ADRSummary{
+			ID: id, Title: "Decision " + id, Rationale: strings.Repeat("Long architectural decision rationale text. ", 4),
+		})
+	}
+	var terms []contextpkt.TermDefinition
+	for _, id := range []string{"TERM-20260418-0001", "TERM-20260418-0002", "TERM-20260418-0003", "TERM-20260418-0004", "TERM-20260418-0005"} {
+		terms = append(terms, contextpkt.TermDefinition{
+			ID: id, Name: "Term" + id[len(id)-1:], Definition: strings.Repeat("Detailed domain definition prose for this concept. ", 4),
+		})
+	}
+
+	rendered := contextpkt.Render(contextpkt.Packet{
+		Heading:      "# Context Packet (issue ISS-20260418-0001)",
+		Requirements: reqs,
+		ADRs:         adrs,
+		Terms:        terms,
+		BudgetTokens: 280,
+	})
+	if rendered.OmittedCount > 0 {
+		t.Fatalf("expected ADRs/Terms to compact or omit before dropping requirements, got %d omitted reqs:\n%s",
+			rendered.OmittedCount, rendered.Text)
+	}
+	for _, r := range reqs {
+		if !strings.Contains(rendered.Text, r.Requirement.ID) {
+			t.Fatalf("expected %s to remain visible:\n%s", r.Requirement.ID, rendered.Text)
+		}
+	}
+	if rendered.Tokens > 280 {
+		t.Fatalf("rendered tokens %d exceeded budget 280:\n%s", rendered.Tokens, rendered.Text)
+	}
+}

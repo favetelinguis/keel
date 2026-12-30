@@ -2,7 +2,7 @@ id: ISS-20261229-24e0
 type: issue
 kind: feature
 title: Add first-class System entity and topology map
-status: open
+status: closed
 triage: ready-for-agent
 labels:
   - spec
@@ -115,12 +115,14 @@ description: |
   - Before finishing implementation, run `go run ./cmd/keel install --force` after editing `skills/` and `templates/AGENTS-STEERING.md`, then verify the repository with `mise run check` (including `keel check` and `keel context --map` on the dogfooded `.keel/system/` records).
 acceptance_criteria:
   - text: System entity (SYS-YYYYMMDD-xxxx) is implemented in model, store, index, and CLI (new, show, update, edit, apply, list, search) with config.yaml systems[] removed and Requirement.level renamed to behavior | invariant
-    done: false
+    done: true
   - text: keel check enforces System disk anchoring (files, dirs, globs, git submodules), unique slugs, depends_on integrity, strict system membership when Systems exist (preserving deprecated Systems on sealed ADRs), configurable system_cycle and system_scope_overlap policies, and glossary lints
-    done: false
+    done: true
   - text: keel context supports --map for budgeted full topology, resolves owning Systems via scope[] with 1-hop depends_on/used_by, includes intersecting unscoped cross-system Requirements in --system, and keel affected surfaces direct + 1-hop downstream Systems
-    done: false
+    done: true
   - text: Embedded skills and templates/AGENTS-STEERING.md are updated and synced via keel install --force, Keel's own Systems are dogfooded in .keel/system/, and mise run check passes with black-box CLI and unit test coverage
-    done: false
+    done: true
+close_reason: Implemented System entity, topology checks, context --map/Systems section, affected 1-hop dependents, skills/steering updates, and dogfooded .keel/system/.
+closed_at: 2026-12-30T08:10:13Z
 created_at: 2026-12-29T23:25:06Z
-updated_at: 2026-12-29T23:25:55Z
+updated_at: 2026-12-30T08:10:13Z

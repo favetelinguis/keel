@@ -12,7 +12,23 @@ This skill takes the current conversation context and codebase understanding and
 
 2. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. Check with the user that these seams match their expectations.
 
-3. Write the spec using the template below, then publish it as a `keel` issue with `--triage ready-for-agent` (`keel new issue "<spec title>" --triage ready-for-agent --label spec`).
+3. Write the spec using the template below, then publish it in one call via `keel apply -f -` as a `kind: epic` **Issue** with `triage: ready-for-agent`, `labels: [spec]`, `description`, and binary, checkable `acceptance_criteria[]` (`{text, done: false}`). Omit `id` so `keel apply` generates one:
+
+```bash
+keel apply -f - <<'EOF'
+type: issue
+kind: epic
+title: <spec title>
+triage: ready-for-agent
+labels:
+  - spec
+description: |
+  <spec body>
+acceptance_criteria:
+  - text: <verifiable outcome>
+    done: false
+EOF
+```
 
 <spec-template>
 

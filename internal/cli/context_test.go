@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -292,4 +293,44 @@ func TestContextBudgetTruncationFooter(t *testing.T) {
 	if !strings.Contains(res.Stdout, "more omitted; run keel show") || !strings.Contains(res.Stdout, "or raise --budget") {
 		t.Errorf("expected truncation footer under tight budget:\n%s", res.Stdout)
 	}
+}
+
+func TestContextDiffAndBase(t *testing.T) {
+	repo, ids := setupContextFixture(t)
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.email=a@b", "-c", "user.name=n"}, args...)...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	git("add", "-A")
+	git("commit", "-qm", "base")
+
+	// Modify internal/auth/login.go in working tree -> --diff picks it up.
+	assertNoError(t, os.WriteFile(filepath.Join(repo, "internal/auth/login.go"), []byte("package sample\n// edited\n"), 0o644))
+
+	res := execCLI(t, repo, "context", "--diff")
+	assertExitCode(t, res, 0)
+	if !strings.Contains(res.Stdout, ids["req_exact"]) || !strings.Contains(res.Stdout, ids["adr_auth"]) {
+		t.Fatalf("expected --diff to include auth req and ADR:\n%s", res.Stdout)
+	}
+	if strings.Contains(res.Stdout, ids["req_billing"]) {
+		t.Fatalf("did not expect untouched billing req in --diff:\n%s", res.Stdout)
+	}
+
+	// Commit and verify --base HEAD~1 (which implies --diff) and combining with --for.
+	git("add", "internal/auth/login.go")
+	git("commit", "-qm", "edit auth")
+
+	res = execCLI(t, repo, "context", "--base", "HEAD~1", "--for", "internal/billing/invoice.go")
+	assertExitCode(t, res, 0)
+	if !strings.Contains(res.Stdout, ids["req_exact"]) || !strings.Contains(res.Stdout, ids["req_billing"]) {
+		t.Fatalf("expected --base + --for union to include auth and billing reqs:\n%s", res.Stdout)
+	}
+
+	// --map cannot be combined with --diff or --base.
+	res = execCLI(t, repo, "context", "--map", "--diff")
+	assertExitCode(t, res, 2)
 }

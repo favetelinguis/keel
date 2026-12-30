@@ -36,6 +36,6 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 7. Once all tickets are complete, call the Skill tool with `code-review` on the integration branch. Fix all issues raised by the code review in a single fresh **implementer subagent**.
 
-8. If a draft PR exists, rewrite its body, comment the code review's reports on it and mark it ready for review. Close each completed **Issue** with `keel close <id> --reason "<why>"` and report the integration branch.
+8. If a draft PR exists, rewrite its body, comment the code review's reports on it and mark it ready for review. Check off verified acceptance criteria (`keel update <id> --check-ac <n>`) and close each completed **Issue** — including the parent spec epic once its children are closed — with `keel close <id> --reason "<why>"`, then report the integration branch.
 
 9. Clean up all **implementer subagent** worktrees.
