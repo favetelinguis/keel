@@ -135,7 +135,13 @@ Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an
 1:id   2:type   3:kind   4:status   5:meta   6:system   7:title
 ```
 
-Keel reads the current Git worktree’s `.keel/` records. To monitor an epic on an integration branch, open a shell or launcher pane in that worktree and run the picker there. The triage recipe identifies the branch and worktree in its header; `keel plan --epic <id>` shows the rollup, and `keel list --type issue --status in_progress` shows active claims that no longer appear on the frontier.
+Keel reads the current Git worktree’s `.keel/` records. The single-worktree triage recipe identifies its branch and path; `keel plan --epic <id>` shows the rollup, and `keel list --type issue --status in_progress` shows active claims that no longer appear on the Frontier.
+
+For a launcher that spans a repository’s local worktrees, use [`scripts/keel-frontier-worktrees`](scripts/keel-frontier-worktrees) (requires `wt`, `jq`, and `keel`). It emits JSON groups with each worktree’s branch, absolute path, actionable `ready --tsv` rows, and full Issue list. Use `(path, issue ID)` as the row identity and run actions from that path; the same ID can have different state on different branches. Worktrees without a Keel store are skipped. If your launcher expects an installed helper, run this from the Keel checkout:
+
+```bash
+install -Dm755 scripts/keel-frontier-worktrees "${XDG_BIN_HOME:-$HOME/.local/bin}/keel-frontier-worktrees"
+```
 
 Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by title/name while keeping `{1}` available for previews, editing (`become`), and `--accept-nth=1` output (requires `fzf` 0.59+ for `{N}` templates):
 
