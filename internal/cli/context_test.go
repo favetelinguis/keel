@@ -151,6 +151,11 @@ description: See `+ids["req_token"]+`, `+explicitID+` and `+ids["adr_billing"]+`
 	if strings.Contains(out, unrelatedID) || strings.Contains(out, "- unrelated:") {
 		t.Fatalf("unrelated membership leaked into:\n%s", out)
 	}
+
+	// A path and an explicit Issue reference can reach the same Requirement.
+	// The explicit reference still wins the ranking for that record.
+	combined := mustCLI(t, repo, "context", "--for", "internal/auth/login.go", "--issue", id, "--json")
+	assertContains(t, combined, `"match_reason": "explicit:`+ids["req_token"]+`"`)
 }
 
 func TestContextBudgetTruncationFooter(t *testing.T) {
@@ -162,6 +167,23 @@ func TestContextBudgetTruncationFooter(t *testing.T) {
 	}
 	if !strings.Contains(res.Stdout, "more omitted; run keel show") || !strings.Contains(res.Stdout, "or raise --budget") {
 		t.Errorf("expected truncation footer under tight budget:\n%s", res.Stdout)
+	}
+
+	for _, budget := range []struct {
+		flag  string
+		bytes int
+	}{{"10", 40}, {"1", 4}} {
+		args := []string{"context", "--for", "internal/auth/login.go", "--budget", budget.flag}
+		out := mustCLI(t, repo, args...)
+		if len(out) > budget.bytes {
+			t.Fatalf("output exceeded budget %s: %q", budget.flag, out)
+		}
+		if !strings.Contains(out, "omitted") && out != "...\n" {
+			t.Fatalf("missing omission marker: %q", out)
+		}
+		if again := mustCLI(t, repo, args...); again != out {
+			t.Fatalf("unstable budgeted output: %q then %q", out, again)
+		}
 	}
 }
 

@@ -79,8 +79,8 @@ func TestRenderCompactsThenOmitsSystems(t *testing.T) {
 		t.Fatalf("expected compaction only: %+v", compact)
 	}
 	omitted := contextpkt.Render(contextpkt.Packet{Systems: systems, BudgetTokens: 1})
-	if omitted.OmittedSystems != 2 || !strings.Contains(omitted.Text, "+2 more omitted; run keel show beta") {
-		t.Fatalf("expected omission footer: %+v", omitted)
+	if omitted.OmittedSystems != 3 || omitted.Tokens != 1 || omitted.Text != "...\n" {
+		t.Fatalf("expected a bounded omission marker: %+v", omitted)
 	}
 }
 

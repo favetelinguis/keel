@@ -31,11 +31,11 @@ func GitChangedFiles(repoRoot, baseRef string) ([]string, error) {
 	seen := make(map[string]bool)
 	var cmds [][]string
 	if strings.TrimSpace(baseRef) != "" {
-		cmds = append(cmds, []string{"diff", "--name-only", strings.TrimSpace(baseRef)})
+		cmds = append(cmds, []string{"diff", "--name-only", "-z", strings.TrimSpace(baseRef)})
 	} else {
 		cmds = append(cmds,
-			[]string{"diff", "--name-only"},
-			[]string{"diff", "--name-only", "--cached"},
+			[]string{"diff", "--name-only", "-z"},
+			[]string{"diff", "--name-only", "-z", "--cached"},
 		)
 	}
 
@@ -46,8 +46,9 @@ func GitChangedFiles(repoRoot, baseRef string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
 		}
-		for _, line := range strings.Split(string(out), "\n") {
-			norm := NormalizeRepoPath(line)
+		// NUL-delimited paths are emitted verbatim, not quoted or C-escaped by Git.
+		for path := range strings.SplitSeq(string(out), "\x00") {
+			norm := NormalizeRepoPath(path)
 			if norm != "" {
 				seen[norm] = true
 			}

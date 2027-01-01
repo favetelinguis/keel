@@ -175,6 +175,27 @@ func Render(pkt Packet) RenderedPacket {
 	degrade(sysModes, renderCompact, 0)
 	degrade(sysModes, renderOmitted, 1)
 
+	// Prefer keeping records and actionable notices over the selector heading.
+	if tokens > budget && pkt.Heading != "" {
+		pkt.Heading = ""
+		text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
+		tokens = EstimateTokens(text)
+	}
+
+	// At very small budgets even the shortest sectioned packet can overflow.
+	// Use a single omission notice (or just its marker) instead of breaking the cap.
+	if tokens > budget {
+		clear(sysModes)
+		clear(reqModes)
+		count := len(pkt.Systems) + len(pkt.Requirements) + len(pkt.ADRs) + len(pkt.Terms)
+		text = fmt.Sprintf("%d records omitted; raise --budget\n", count)
+		tokens = EstimateTokens(text)
+		if tokens > budget {
+			text = "...\n"
+			tokens = 1
+		}
+	}
+
 	out := RenderedPacket{
 		Text:         text,
 		Tokens:       tokens,

@@ -347,7 +347,11 @@ func TestSystemContext(t *testing.T) {
 		if again := mustCLI(t, repo, "context", "--map"); again != out {
 			t.Fatal("map not deterministic")
 		}
-		assertContains(t, mustCLI(t, repo, "context", "--map", "--budget", "10"), "more omitted", "--budget")
+		tight := mustCLI(t, repo, "context", "--map", "--budget", "10")
+		assertContains(t, tight, "omitted", "--budget")
+		if len(tight) > 40 {
+			t.Fatalf("map exceeded the 10-token budget: %q", tight)
+		}
 	})
 
 	t.Run("for path without requirements", func(t *testing.T) {

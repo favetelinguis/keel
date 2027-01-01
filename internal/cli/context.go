@@ -93,7 +93,7 @@ func newContextCommand(opts Options) *cobra.Command {
 	cmd.Flags().BoolVar(&diffMode, "diff", false, "assemble context for files changed in Git diff")
 	cmd.Flags().StringVar(&baseRef, "base", "", "git ref to diff against (implies --diff)")
 	cmd.Flags().StringVar(&issueID, "issue", "", "issue ID to dynamically assemble context for")
-	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts and active requirements for")
+	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts, active Requirements and current ADRs for")
 	cmd.Flags().BoolVar(&mapOut, "map", false, "render the topology of all active Systems")
 	cmd.Flags().IntVar(&budget, "budget", contextpkt.DefaultBudgetTokens, "token budget cap for the context packet")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")

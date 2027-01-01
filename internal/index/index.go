@@ -802,7 +802,7 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`
-		ORDER BY bm25(entities_fts), e.created_at ASC
+		ORDER BY bm25(entities_fts), e.created_at ASC, e.id ASC
 		LIMIT ?
 	`, args...)
 	if err != nil {
