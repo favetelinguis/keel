@@ -2,7 +2,7 @@ id: ISS-20270101-1776
 type: issue
 kind: task
 title: Replace anchored Requirements with binding System-based rules
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -21,12 +21,18 @@ description: |
   Closes stories 3–5 (binding shared rules and membership errors for Requirements), 14 (ordinary review) and AC 5. Contributes to AC 1, 3, 7, 9 and 14. The ADR slice completes membership and integrity checks across both types.
 acceptance_criteria:
   - text: CLI tests create a summary-only rule before code exists and round-trip a structured rule via edit/apply. Missing membership, an empty System catalog, duplicates and unknown slugs fail with actionable diagnostics and no invalid write.
-    done: false
+    done: true
   - text: Tests show a shared rule exactly once from either member via context and filtered list/search, not an unrelated third or a contract alone. Deprecated rules are excluded from active matches. Verify YAML, human, JSON and TSV projections.
-    done: false
+    done: true
   - text: Tests reject retired authoring fields, flags and context --review. Check no longer demands evidence or symbols. Templates, help, output, policy and current review examples do not depend on removed fields.
-    done: false
+    done: true
   - text: Demonstrate file and diff discovery via System scope only. Record the disposition of existing Keel Requirements, a successful rebuilt CLI check and passing mise run check with synced examples.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of ea6dd79 verified planning-first creation, round trips, shared and deprecated membership, obsolete inputs rejected, and file/diff discovery after moving only System scope. Eight binding records retained and three contributor-guidance records retired (disposition in commit). Rebuilt check, installer parity and mise run check passed.
+    created_at: 2027-01-01T11:35:09Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T11:35:09Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:23:08Z
+updated_at: 2027-01-01T11:35:09Z
