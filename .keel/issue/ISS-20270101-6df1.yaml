@@ -2,7 +2,7 @@ id: ISS-20270101-6df1
 type: issue
 kind: task
 title: Align embedded skills, steering and documentation
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -23,10 +23,16 @@ description: |
   Closes story 17 and AC 12 (installation) and 15 (editorial review). This is a workflow audit, not a deferral of per-slice example repairs.
 acceptance_criteria:
   - text: 'Automated: installation tests verify current executable examples, preserved attribution and surrounding steering text, no obsolete commands and parity of embedded and installed skills. Run go run ./cmd/keel install --force twice and verify no second-run drift. Record passing mise run check.'
-    done: false
+    done: true
   - text: 'Editorial: compare installed ADR guidance with the pinned upstream template, optional headings, qualification criteria and replacement/deletion instructions. Record a short review confirming exact wording and conversational confirmation without acceptance gates.'
-    done: false
+    done: true
   - text: 'Editorial: inspect README, steering and design, implementation and review skills. Record where they teach global Terms, shared membership, progressive maintenance and ordinary diff review without --review, fake anchors or traceability chores.'
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of 21cd64e verified two drift-free installs, current executable examples and preserved attribution/steering. The ADR template, optional sections, bar, and replacement language match the pinned upstream verbatim; confirmation is conversational. README and skills use inline Terms, shared membership, progressive maintenance and ordinary diff without traceability chores. mise run check passed.
+    created_at: 2027-01-01T12:15:56Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T12:15:56Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T12:08:40Z
+updated_at: 2027-01-01T12:15:56Z
