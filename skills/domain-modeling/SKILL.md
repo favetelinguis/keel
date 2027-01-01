@@ -66,11 +66,11 @@ keel update <id> --accept    # seal once finalized
 
 ### Map Systems when ownership or a contract settles
 
-When a bounded context gains a clear owner, or two of them turn out to talk (API, event, queue, submodule, document hand-off), record it on a **System**. `scope[]` takes files, directories, globs, or submodules; `depends_on[]` points from consumer to provider. Reverse edges are derived, so declare each contract once.
+Record ownership as soon as it settles, before choosing a file layout. Declare each contract once, from consumer to provider; Keel derives the reverse edge. Add scope for navigation as real paths appear.
 
 ```bash
-keel new system "<title>" --slug "<slug>" --summary "<what it owns>" --scope "<path>" --depends-on "<slug>|<contract>"
-keel update <slug> --status deprecated   # retire; sealed ADRs may keep naming it
+keel new system "<title>" --slug "<slug>" --summary "<what it owns>" --depends-on "<provider>|<contract>"
+keel update "<slug>" --scope "<existing-path>"
 ```
 
 Once any **System** exists, every `--system` value must be a declared slug.

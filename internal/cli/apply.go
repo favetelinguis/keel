@@ -313,10 +313,7 @@ func applyRecordYAML(
 			sys.CreatedAt = now
 		}
 		sys.UpdatedAt = now
-		if err := sys.Validate(); err != nil {
-			return "", err
-		}
-		path, err := st.SaveSystem(sys)
+		path, err := saveSystem(st, sys)
 		if err != nil {
 			return "", err
 		}

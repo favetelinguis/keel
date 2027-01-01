@@ -25,9 +25,6 @@ const (
 	MaxSystemContractChars = 160
 )
 
-// ErrSystemUnanchored reports an active System with no scope[].
-var ErrSystemUnanchored = errors.New("active system must declare at least one scope entry")
-
 var slugPattern = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 // Dependency is a directed contract edge from one System to another.
@@ -36,7 +33,7 @@ type Dependency struct {
 	Contract string `yaml:"contract" json:"contract"`
 }
 
-// System is a flat bounded context anchored to repository paths.
+// System is a flat bounded context with optional repository paths for navigation.
 type System struct {
 	ID        string       `yaml:"id" json:"id"`
 	Type      string       `yaml:"type" json:"type"`
@@ -50,8 +47,7 @@ type System struct {
 	UpdatedAt time.Time    `yaml:"updated_at" json:"updated_at"`
 }
 
-// Validate checks System schema invariants and brevity caps. ErrSystemUnanchored
-// is only returned when every other invariant holds.
+// Validate checks System schema invariants and brevity caps.
 func (s System) Validate() error {
 	if err := ValidateID(s.ID, TypeSystem); err != nil {
 		return err
@@ -93,19 +89,11 @@ func (s System) Validate() error {
 			return fmt.Errorf("system depends_on[%d].contract exceeds %d character cap (%d chars)", i, MaxSystemContractChars, n)
 		}
 	}
-	for i, g := range s.Scope {
-		if strings.TrimSpace(g) == "" {
-			return fmt.Errorf("system scope[%d] must not be empty", i)
-		}
-	}
 	if s.CreatedAt.IsZero() {
 		return errors.New("created_at is required")
 	}
 	if s.UpdatedAt.IsZero() {
 		return errors.New("updated_at is required")
-	}
-	if s.Status == SystemStatusActive && len(s.Scope) == 0 {
-		return ErrSystemUnanchored
 	}
 	return nil
 }

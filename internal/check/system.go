@@ -10,12 +10,13 @@ import (
 )
 
 func checkSystems(st *store.Store, ls *loadedStore, pol model.Policy, report *Report) error {
-	if len(ls.systems) == 0 {
-		return nil
-	}
-	tree, err := ScanRepoTree(st.RootDir())
-	if err != nil {
-		return err
+	var tree RepoTree
+	if slices.ContainsFunc(ls.systems, func(l loadedSystem) bool { return len(l.system.Scope) > 0 }) {
+		var err error
+		tree, err = ScanRepoTree(st.RootDir())
+		if err != nil {
+			return err
+		}
 	}
 
 	bySlug := make(map[string]model.System, len(ls.systems))
@@ -27,14 +28,14 @@ func checkSystems(st *store.Store, ls *loadedStore, pol model.Policy, report *Re
 	for _, l := range ls.systems {
 		sys := l.system
 		for _, g := range sys.Scope {
-			if strings.TrimSpace(g) != "" && !tree.Anchored(g) {
+			if err := tree.ValidateScope(g); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
-					Rule:     "system_scope_empty",
+					Rule:     "system_scope_invalid",
 					ID:       sys.ID,
 					Path:     l.path,
-					Message:  fmt.Sprintf("scope entry %q matches nothing in the repository", g),
-					Hint:     fmt.Sprintf("update scope[] in %s to match existing paths", l.path),
+					Message:  err.Error(),
+					Hint:     fmt.Sprintf("run `keel update %s --scope <path>` to replace scope or `keel update %s --scope ''` to clear it", sys.Slug, sys.Slug),
 				})
 			}
 		}

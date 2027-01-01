@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -88,8 +89,137 @@ func TestSystemLifecycle(t *testing.T) {
 	})
 
 	t.Run("template", func(t *testing.T) {
-		assertContains(t, mustCLI(t, repo, "new", "system", "--template"), "type: system", "depends_on:", "scope:")
+		yml := mustCLI(t, repo, "new", "system", "--template")
+		assertContains(t, yml, "type: system", "# depends_on:", "# scope:")
+		planningRepo := initSystemRepo(t)
+		assertExitCode(t, execCLIWithInput(t, planningRepo, strings.NewReader(yml), "apply", "-f", "-"), 0)
+		assertContains(t, mustCLI(t, planningRepo, "check"), "0 errors, 0 warnings")
 	})
+}
+
+func TestSystemPlanningWithoutScope(t *testing.T) {
+	repo := initSystemRepo(t)
+	mustCLI(t, repo, "new", "system", "Consumer", "--summary", "Owns requests", "--depends-on", "provider|Supplies records")
+	res := execCLI(t, repo, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, "dangling_edge", `unknown system "provider"`)
+
+	mustCLI(t, repo, "new", "system", "Provider", "--summary", "Owns records")
+	assertContains(t, mustCLI(t, repo, "check"), "0 errors, 0 warnings")
+	assertContains(t, mustCLI(t, repo, "context", "--map"), "consumer: Consumer", "provider: Provider", "-> provider: Supplies records")
+	assertContains(t, mustCLI(t, repo, "context", "--system", "consumer"), "-> provider: Supplies records")
+	assertContains(t, mustCLI(t, repo, "context", "--system", "provider"), "<- consumer: Supplies records")
+}
+
+func TestSystemScopeWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name, scope, diagnostic string
+	}{
+		{name: "omitted"},
+		{name: "tracked file", scope: "tracked.txt"},
+		{name: "untracked file", scope: "local/draft.txt"},
+		{name: "directory", scope: "local/"},
+		{name: "glob", scope: "local/**/*.txt"},
+		{name: "submodule", scope: "deps/module"},
+		{name: "malformed blank", scope: " ", diagnostic: "must not be blank"},
+		{name: "malformed absolute", scope: "/tracked.txt", diagnostic: "repository-relative"},
+		{name: "malformed traversal", scope: "../tracked.txt", diagnostic: "repository-relative"},
+		{name: "missing path", scope: "missing.txt", diagnostic: "matches nothing"},
+		{name: "unmatched glob", scope: "local/**/missing?.txt", diagnostic: "matches nothing"},
+		{name: "git metadata", scope: ".git/**", diagnostic: ".git and .keel are excluded"},
+		{name: "keel metadata", scope: "./.keel", diagnostic: ".git and .keel are excluded"},
+		{name: "nested Git marker", scope: "deps/module/.git", diagnostic: ".git and .keel are excluded"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initSystemRepo(t, "tracked.txt", "local/draft.txt")
+			runGit(t, repo, "add", "tracked.txt")
+			runGit(t, repo, "commit", "-qm", "tracked baseline")
+			if tc.name == "submodule" || tc.name == "nested Git marker" {
+				module := initGitRepo(t)
+				runGit(t, module, "commit", "--allow-empty", "-qm", "module baseline")
+				runGit(t, repo, "-c", "protocol.file.allow=always", "submodule", "add", "--", module, "deps/module")
+			}
+
+			var scopeArgs []string
+			var scopeYAML string
+			if tc.scope != "" {
+				scopeArgs = []string{"--scope", tc.scope}
+				scopeYAML = "scope: [" + strconv.Quote(tc.scope) + "]\n"
+			}
+			id := sysIDPattern.FindString(mustCLI(t, repo, "new", "system", "Existing", "--summary", "Owns existing work"))
+			dir := filepath.Join(repo, ".keel", "system")
+			file := filepath.Join(dir, id+".yaml")
+			before, err := os.ReadFile(file)
+			assertNoError(t, err)
+
+			for _, write := range []struct {
+				name string
+				run  func() cliResult
+			}{
+				{"new", func() cliResult {
+					return execCLI(t, repo, append([]string{"new", "system", "New", "--summary", "Owns new work"}, scopeArgs...)...)
+				}},
+				{"update", func() cliResult {
+					return execCLI(t, repo, append([]string{"update", "existing", "--summary", "Owns updated work"}, scopeArgs...)...)
+				}},
+				{"apply create", func() cliResult {
+					return execCLIWithInput(t, repo, strings.NewReader("type: system\nslug: applied\ntitle: Applied\nsummary: Owns applied work\n"+scopeYAML), "apply", "-f", "-")
+				}},
+				{"apply update", func() cliResult {
+					return execCLIWithInput(t, repo, strings.NewReader("id: "+id+"\ntype: system\nslug: existing\ntitle: Existing\nsummary: Owns applied changes\n"+scopeYAML), "apply", "-f", "-")
+				}},
+			} {
+				t.Run(write.name, func(t *testing.T) {
+					res := write.run()
+					if tc.diagnostic == "" {
+						assertExitCode(t, res, 0)
+						if tc.scope != "" {
+							writtenID := sysIDPattern.FindString(res.Stdout)
+							assertContains(t, mustCLI(t, repo, "show", writtenID), "Scope:", tc.scope)
+						}
+						return
+					}
+					assertExitCode(t, res, 1)
+					assertContains(t, res.Stderr, strconv.Quote(tc.scope), tc.diagnostic, "correct the path or omit scope")
+					files, err := os.ReadDir(dir)
+					assertNoError(t, err)
+					after, err := os.ReadFile(file)
+					assertNoError(t, err)
+					if len(files) != 1 || string(after) != string(before) {
+						t.Fatalf("failed write changed canonical System files: %v\n%s", files, after)
+					}
+				})
+			}
+			mustCLI(t, repo, "check")
+		})
+	}
+}
+
+func TestSystemScopeRecoveryAfterMove(t *testing.T) {
+	repo := initSystemRepo(t, "before.txt")
+	addSystem(t, repo, "reader", "before.txt")
+	mustCLI(t, repo, "check")
+
+	assertNoError(t, os.Rename(filepath.Join(repo, "before.txt"), filepath.Join(repo, "after.txt")))
+	res := execCLI(t, repo, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, "system_scope_invalid", `"before.txt" matches nothing`, "correct the path or omit scope", "--scope ''")
+	res = execCLI(t, repo, "update", "reader", "--summary", "Should not persist")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, `"before.txt" matches nothing`, "correct the path or omit scope")
+	assertContains(t, mustCLI(t, repo, "show", "reader"), "Owns reader")
+
+	mustCLI(t, repo, "update", "reader", "--scope", "after.txt")
+	mustCLI(t, repo, "check")
+	assertContains(t, mustCLI(t, repo, "context", "--for", "after.txt"), "reader:")
+
+	assertNoError(t, os.Remove(filepath.Join(repo, "after.txt")))
+	assertExitCode(t, execCLI(t, repo, "check"), 1)
+	mustCLI(t, repo, "update", "reader", "--scope", "")
+	assertContains(t, mustCLI(t, repo, "check"), "0 errors, 0 warnings")
+	if out := mustCLI(t, repo, "show", "reader"); strings.Contains(out, "Scope:") {
+		t.Fatalf("cleared scope still present:\n%s", out)
+	}
 }
 
 func TestSystemValidation(t *testing.T) {
@@ -139,12 +269,12 @@ func TestSystemCheck(t *testing.T) {
 	t.Run("diagnostics and policies", func(t *testing.T) {
 		repo := initSystemRepo(t, "a/f.go", "b/f.go")
 		addSystem(t, repo, "a", "a", "--depends-on", "b|x", "--depends-on", "ghost|y")
-		addSystem(t, repo, "b", "b/**", "--depends-on", "a|z", "--scope", "a/f.go", "--scope", "missing/**")
+		addSystem(t, repo, "b", "b/**", "--depends-on", "a|z", "--scope", "a/f.go")
 		writeRepoFile(t, repo, ".keel/system/SYS-20260101-dead.yaml",
 			"id: SYS-20260101-dead\ntype: system\nslug: a\ntitle: dup\nstatus: active\nsummary: s\ncreated_at: 2026-01-01T00:00:00Z\nupdated_at: 2026-01-01T00:00:00Z\n")
 		res := execCLI(t, repo, "check")
 		assertExitCode(t, res, 1)
-		assertContains(t, res.Stderr, "duplicate_system_slug", "system_unanchored", "system_scope_empty", "dangling_edge",
+		assertContains(t, res.Stderr, "duplicate_system_slug", "dangling_edge",
 			"[warn]", "system_cycle", "system_scope_overlap")
 
 		for _, sev := range []string{"error", "off"} {
@@ -157,6 +287,15 @@ func TestSystemCheck(t *testing.T) {
 				}
 			}
 		}
+		// Coordinated repairs can pass through an inconsistent graph under strict policy.
+		writeRepoFile(t, repo, ".keel/policy.yaml", "check:\n  system_cycle: error\n  system_scope_overlap: error\n")
+		assertNoError(t, os.Remove(filepath.Join(repo, ".keel/system/SYS-20260101-dead.yaml")))
+		mustCLI(t, repo, "update", "a", "--depends-on", "b|x")
+		res = execCLI(t, repo, "check")
+		assertExitCode(t, res, 1)
+		assertContains(t, res.Stderr, "system_cycle", "system_scope_overlap")
+		mustCLI(t, repo, "update", "b", "--scope", "b/**", "--depends-on", "")
+		assertContains(t, mustCLI(t, repo, "check"), "0 errors, 0 warnings")
 	})
 
 	t.Run("membership and deprecation", func(t *testing.T) {

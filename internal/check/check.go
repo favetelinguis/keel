@@ -1,7 +1,6 @@
 package check
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -191,13 +190,9 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 		}
 		recordID(sys.ID, rel)
 		if err := sys.Validate(); err != nil {
-			rule := "schema"
-			if errors.Is(err, model.ErrSystemUnanchored) {
-				rule = "system_unanchored"
-			}
 			report.Add(Diagnostic{
 				Severity: SeverityError,
-				Rule:     rule,
+				Rule:     "schema",
 				ID:       sys.ID,
 				Path:     rel,
 				Message:  err.Error(),

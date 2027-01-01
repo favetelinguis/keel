@@ -55,7 +55,19 @@ keel init
 keel install
 ```
 
-### Create Your First Records
+### Plan Systems Before Implementation
+
+```bash
+keel new system "Store" --summary "Owns canonical knowledge records."
+keel new system "Search Index" --slug index \
+  --summary "Owns the search cache." --depends-on "store|Reads canonical entity YAML"
+keel context --map
+keel check
+```
+
+System scope is optional and only used for path navigation. When files exist, run `keel update index --scope 'internal/index/**'` (assuming that glob now matches). Scope is checked against the working directory, including untracked files, but excluding `.git` and `.keel`. Use `keel update index --scope ''` to clear it.
+
+### Create Other Records
 
 ```bash
 # Define a canonical domain Term with avoided synonyms
@@ -77,12 +89,6 @@ keel new req "Incremental SQLite FTS5 Index" \
   --scope "internal/index/**" \
   --implemented-by "internal/index/index.go|Rebuilds FTS5 cache from file mtimes and hashes" \
   --verified-by "internal/cli/term_test.go|Synonym-aware FTS5 search tests"
-
-# Map a System: what it owns and what it relies on (reverse edges are derived)
-keel new system "Search Index" --slug index \
-  --summary "Ephemeral FTS5 cache rebuilt from the YAML store." \
-  --scope "internal/index/**" \
-  --depends-on "store|Reads canonical entity YAML"
 
 # Track a priority-free Issue sequenced by Triage State and blocking DAG
 keel new issue "Add symbol anchor verification" --triage ready-for-agent

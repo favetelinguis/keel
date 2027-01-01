@@ -1,6 +1,7 @@
 package check
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
@@ -26,8 +27,11 @@ func ScanRepoTree(repoRoot string) (RepoTree, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (d.Name() == ".git" || d.Name() == store.DirName) {
-			return filepath.SkipDir
+		if p != repoRoot && isScopeMetadata(d.Name()) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		rel, err := filepath.Rel(repoRoot, p)
 		if err != nil {
@@ -53,7 +57,7 @@ func ScanRepoTree(repoRoot string) (RepoTree, error) {
 	for _, line := range strings.Split(string(data), "\n") {
 		key, val, ok := strings.Cut(line, "=")
 		if ok && strings.TrimSpace(key) == "path" {
-			if p := NormalizeRepoPath(val); p != "" {
+			if p := NormalizeRepoPath(val); p != "" && scopePathProblem(filepath.ToSlash(strings.TrimSpace(val))) == "" {
 				tree.submodules = append(tree.submodules, p)
 			}
 		}
@@ -61,8 +65,48 @@ func ScanRepoTree(repoRoot string) (RepoTree, error) {
 	return tree, nil
 }
 
-// Anchored reports whether a scope[] entry matches anything in the repository.
-func (t RepoTree) Anchored(pattern string) bool {
+func isScopeMetadata(segment string) bool {
+	return segment == ".git" || segment == store.DirName
+}
+
+func scopePathProblem(pattern string) string {
+	for segment := range strings.SplitSeq(pattern, "/") {
+		if isScopeMetadata(segment) {
+			return ".git and .keel are excluded"
+		}
+		if segment == ".." {
+			return "must be repository-relative without '..' segments"
+		}
+	}
+	if strings.HasPrefix(pattern, "/") || filepath.VolumeName(pattern) != "" {
+		return "must be repository-relative"
+	}
+	if strings.ContainsRune(pattern, 0) {
+		return "must not contain a NUL byte"
+	}
+	if pattern == "" {
+		return "must not be blank"
+	}
+	return ""
+}
+
+// ValidateScope checks that a supplied System scope entry denotes a real repository path.
+func (t RepoTree) ValidateScope(pattern string) error {
+	p := filepath.ToSlash(strings.TrimSpace(pattern))
+	problem := scopePathProblem(p)
+	if problem == "" && !t.anchored(p) {
+		problem = "matches nothing in the repository (.git and .keel are excluded)"
+	}
+	if problem != "" {
+		return fmt.Errorf("scope entry %q %s; correct the path or omit scope until real paths exist", pattern, problem)
+	}
+	return nil
+}
+
+func (t RepoTree) anchored(pattern string) bool {
+	if pattern == "." || pattern == "./" {
+		return true
+	}
 	match := func(p string) bool { return MatchScope(pattern, p) }
 	if strings.HasSuffix(strings.TrimSpace(pattern), "/") {
 		return slices.ContainsFunc(t.dirs, match) || slices.ContainsFunc(t.submodules, match)
@@ -111,12 +155,15 @@ func (t RepoTree) Covered(scope []string) []string {
 // Owns reports whether scope[] covers repoPath, including files inside a
 // submodule matched by a glob.
 func (t RepoTree) Owns(scope []string, repoPath string) bool {
+	target := NormalizeRepoPath(repoPath)
+	if scopePathProblem(target) != "" {
+		return false
+	}
 	for _, pat := range scope {
 		if MatchScope(pat, repoPath) {
 			return true
 		}
 		for _, sub := range t.submodules {
-			target := NormalizeRepoPath(repoPath)
 			if (target == sub || strings.HasPrefix(target, sub+"/")) && coversSubmodule(pat, sub) {
 				return true
 			}

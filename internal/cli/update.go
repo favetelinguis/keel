@@ -274,7 +274,10 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					sys.Summary = strings.TrimSpace(summary)
 				}
 				if cmd.Flags().Changed("scope") {
-					sys.Scope = cleanStrings(scope)
+					sys.Scope = scope
+					if len(scope) == 1 && scope[0] == "" {
+						sys.Scope = nil
+					}
 				}
 				if cmd.Flags().Changed("depends-on") {
 					deps, err := parseDependencies(cleanStrings(dependsOn))
@@ -284,10 +287,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					sys.DependsOn = deps
 				}
 				sys.UpdatedAt = now
-				if err := sys.Validate(); err != nil {
-					return failErr(opts, 1, err)
-				}
-				path, err := st.SaveSystem(sys)
+				path, err := saveSystem(st, sys)
 				if err != nil {
 					return failErr(opts, 1, err)
 				}
@@ -329,7 +329,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 
 	// System flags
 	cmd.Flags().StringVar(&summary, "summary", "", "updated System summary (<=200 chars)")
-	cmd.Flags().StringArrayVar(&scope, "scope", nil, "replace System scope[] (repeatable)")
+	cmd.Flags().StringArrayVar(&scope, "scope", nil, "replace System scope[] (repeatable); use --scope '' to clear")
 	cmd.Flags().StringArrayVar(&dependsOn, "depends-on", nil, "replace System depends_on[] ('slug|contract', repeatable)")
 	return cmd
 }
