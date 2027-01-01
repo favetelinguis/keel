@@ -82,7 +82,7 @@ description: |
   - Open implementation choices: exact presentation of knowledge deltas across formats, cache coordination strategy, and how the incompatible self-hosted cutover is staged. No particular locking primitive, deletion command or new CLI flag for these choices was agreed.
 acceptance_criteria:
   - text: 'Automated: a fresh Git repo passes init, creation of active Systems with contracts and no scopes, creation of Requirements and ADRs, check, map and System context without any placeholder files; CLI tests assert the expected records and contracts.'
-    done: false
+    done: true
   - text: 'Automated: CLI tests show omitted scope passes, explicit invalid, missing, .git and .keel scopes fail with corrective diagnostics and no invalid write via new/update/apply, and check catches a formerly valid path removed on disk.'
     done: true
   - text: 'Automated: CLI tests round-trip one and several declared Systems on Requirements and ADRs, reject absent or invalid membership including an empty System catalog, and verify any-member filtering and unique results through persisted YAML, list, show and search.'
@@ -96,9 +96,9 @@ acceptance_criteria:
   - text: 'Automated: check tests still detect invalid record structure, dangling references, broken glossary rules and topology violations with configured severities. Removed anchor and immutability checks no longer run.'
     done: true
   - text: 'Automated: a multi-System fixture returns shared Requirements and independent ADRs once, excludes the unrelated System’s rules and unreferenced Terms, preserves one-hop contracts and yields identical bounded output for repeated identical requests including truncation.'
-    done: false
+    done: true
   - text: 'Automated: adding and moving real paths changes --for, --diff/--base and affected results after only System scope edits; tests assert unchanged Requirement and ADR YAML and no match on the old path after the move.'
-    done: false
+    done: true
   - text: 'Automated: staged System-summary-only, shared record, global Term, deletion and mixed diffs identify changed knowledge separately from code impact. Tests verify associated Systems, no fabricated Term ownership, and nonempty relevant diff context for a System-only change.'
     done: false
   - text: 'Automated: repeated simultaneous context, list and search subprocesses on cold and warm disposable stores all exit zero with expected results, no busy/I/O failures and unchanged canonical records. A missing or obsolete Index rebuilds without manual sync.'
@@ -124,5 +124,8 @@ comments:
   - author: epic-coordinator
     body: Combined Requirement and ADR membership, Git-backed ADR replacement, and retained integrity checks verified in ISS-20270101-1776 and ISS-20270101-78b8.
     created_at: 2027-01-01T11:48:22Z
+  - author: epic-coordinator
+    body: Planning repo, context assembly and relocation verified in ISS-20270101-4f43.
+    created_at: 2027-01-01T11:56:13Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T11:48:22Z
+updated_at: 2027-01-01T11:56:13Z

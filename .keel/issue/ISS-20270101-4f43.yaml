@@ -2,7 +2,7 @@ id: ISS-20270101-4f43
 type: issue
 kind: task
 title: Assemble context through Systems end to end
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -23,12 +23,18 @@ description: |
   Closes stories 9, 10 and 12 and AC 1, 8 and 9: pre-code retrieval, concise multi-System context and path relocation.
 acceptance_criteria:
   - text: A black-box test runs init in an empty Git repo, adds three Systems, contracts, a shared Requirement, independent ADR, global Terms and multi-System Issue. Check, map, System and Issue context succeed before code or placeholders exist.
-    done: false
+    done: true
   - text: Tests show shared records once despite overlapping paths and Issue matches, exclude unrelated rules and unreferenced Terms, preserve one-hop contracts without inheriting their rules, and retain explicit and synonym-based matches.
-    done: false
+    done: true
   - text: Repeated CLI calls on identical inputs give identical bounded Context Packets, including compaction and omission notices under tight budgets. Use narrow budget tests where useful.
-    done: false
+    done: true
   - text: Add, commit and move real paths, updating only System scope among knowledge records. Assert --for, --diff/--base and affected follow the new paths, old paths cease to match, and Requirement and ADR YAML remain byte-identical. Record passing mise run check.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of bbbe848 verified the empty Git repo planning lifecycle, deterministic deduplicated and bounded context, one-hop contracts without inherited rules, and path relocation via System scope with byte-identical ADR and Requirement YAML. Rebuilt check, affected and mise run check passed.
+    created_at: 2027-01-01T11:56:13Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T11:56:13Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:48:23Z
+updated_at: 2027-01-01T11:56:13Z
