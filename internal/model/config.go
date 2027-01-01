@@ -7,7 +7,6 @@ type Config struct {
 
 // CheckPolicy configures severity levels ("error", "warn", "off") for anti-drift lints.
 type CheckPolicy struct {
-	SupersededADRRef   string `yaml:"superseded_adr_ref"`
 	GlossaryAvoid      string `yaml:"glossary_avoid"`
 	UndefinedBoldTerm  string `yaml:"undefined_bold_term"`
 	SystemCycle        string `yaml:"system_cycle"`
@@ -40,7 +39,6 @@ func DefaultConfig() Config {
 func DefaultPolicy() Policy {
 	return Policy{
 		Check: CheckPolicy{
-			SupersededADRRef:   "error",
 			GlossaryAvoid:      "error",
 			UndefinedBoldTerm:  "warn",
 			SystemCycle:        "warn",

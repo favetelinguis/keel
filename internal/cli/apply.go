@@ -246,8 +246,8 @@ func applyRecordYAML(
 			resolveAction(existed), adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID), nil
 
 	case model.TypeReq:
-		var req model.Requirement
-		if err := yaml.Unmarshal(data, &req); err != nil {
+		req, err := store.DecodeReqYAML(data)
+		if err != nil {
 			return "", fmt.Errorf("parse req YAML: %w", err)
 		}
 		if req.ID == "" && ao.AllowGenerateID {
@@ -264,16 +264,8 @@ func applyRecordYAML(
 				req.CreatedAt = existing.CreatedAt
 			}
 		}
-		if ao.ApplyDefaults {
-			if req.Status == "" {
-				req.Status = model.ReqStatusActive
-			}
-			if req.Level == "" {
-				req.Level = model.ReqLevelBehavior
-			}
-			if req.Verification == "" {
-				req.Verification = model.ReqVerificationAutomated
-			}
+		if ao.ApplyDefaults && req.Status == "" {
+			req.Status = model.ReqStatusActive
 		}
 		if req.CreatedAt.IsZero() {
 			req.CreatedAt = now

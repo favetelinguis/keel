@@ -235,14 +235,7 @@ func newShowCommand(opts Options) *cobra.Command {
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(req.ID), bold(req.Title))
 				_, _ = fmt.Fprintf(opts.Stdout, "Status:       %s\n", req.Status)
-				_, _ = fmt.Fprintf(opts.Stdout, "Level:        %s\n", req.Level)
-				_, _ = fmt.Fprintf(opts.Stdout, "Verification: %s\n", req.Verification)
-				if req.System != "" {
-					_, _ = fmt.Fprintf(opts.Stdout, "System:       %s\n", req.System)
-				}
-				if len(req.DerivedFrom) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "DerivedFrom:  %s\n", strings.Join(req.DerivedFrom, ", "))
-				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Systems:      %s\n", strings.Join(req.Systems, ", "))
 				_, _ = fmt.Fprintf(opts.Stdout, "Summary:      %s\n", req.Summary)
 				if len(req.Flow) > 0 {
 					_, _ = fmt.Fprintf(opts.Stdout, "Flow:\n")
@@ -260,34 +253,6 @@ func newShowCommand(opts Options) *cobra.Command {
 					_, _ = fmt.Fprintf(opts.Stdout, "Dont:\n")
 					for _, d := range req.Dont {
 						_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", d)
-					}
-				}
-				if len(req.Scope) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "Scope:\n")
-					for _, g := range req.Scope {
-						_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", g)
-					}
-				}
-				if len(req.ImplementedBy) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "ImplementedBy:\n")
-					for _, a := range req.ImplementedBy {
-						_, _ = fmt.Fprintf(opts.Stdout, "  - %s (%s)\n", formatAnchorTarget(a), a.How)
-					}
-				}
-				if len(req.VerifiedBy) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "VerifiedBy:\n")
-					for _, a := range req.VerifiedBy {
-						_, _ = fmt.Fprintf(opts.Stdout, "  - %s (%s)\n", formatAnchorTarget(a), a.How)
-					}
-				}
-				if len(req.Sources) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "Sources:\n")
-					for _, s := range req.Sources {
-						if s.Note != "" {
-							_, _ = fmt.Fprintf(opts.Stdout, "  - %s (%s)\n", s.URL, s.Note)
-						} else {
-							_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", s.URL)
-						}
 					}
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "Path:         %s\n", row.YAMLPath)
@@ -346,11 +311,4 @@ func newShowCommand(opts Options) *cobra.Command {
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	cmd.Flags().BoolVar(&pathOnly, "path", false, "print the canonical YAML file path")
 	return cmd
-}
-
-func formatAnchorTarget(a model.CodeAnchor) string {
-	if a.Symbol != "" {
-		return a.Path + "#" + a.Symbol
-	}
-	return a.Path
 }

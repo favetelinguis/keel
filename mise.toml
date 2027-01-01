@@ -21,7 +21,7 @@ description = "Run golangci-lint"
 run = "golangci-lint run ./..."
 
 [tasks.keel-check]
-description = "Verify .keel/ store integrity, ADR seals, and requirement anchors"
+description = "Verify .keel/ store integrity, ADR seals, and System integrity"
 run = "go run ./cmd/keel check"
 
 [tasks.check]

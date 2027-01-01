@@ -19,7 +19,6 @@ func newContextCommand(opts Options) *cobra.Command {
 		baseRef  string
 		issueID  string
 		system   string
-		review   bool
 		mapOut   bool
 		budget   int
 		jsonOut  bool
@@ -30,12 +29,12 @@ func newContextCommand(opts Options) *cobra.Command {
 		Short: "Assemble a deterministic, token-budgeted Context Packet",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			selected := len(forPaths) > 0 || diffMode || baseRef != "" || issueID != "" || system != "" || review
+			selected := len(forPaths) > 0 || diffMode || baseRef != "" || issueID != "" || system != ""
 			if !selected && !mapOut {
-				return failErr(opts, 1, errors.New("specify at least one of --for, --diff, --base, --issue, --system, --review, or --map"))
+				return failErr(opts, 1, errors.New("specify at least one of --for, --diff, --base, --issue, --system, or --map"))
 			}
 			if selected && mapOut {
-				return failErr(opts, 2, errors.New("--map cannot be combined with --for, --diff, --base, --issue, --system, or --review"))
+				return failErr(opts, 2, errors.New("--map cannot be combined with --for, --diff, --base, --issue, or --system"))
 			}
 
 			st, err := store.Open(opts.WorkDir)
@@ -54,7 +53,6 @@ func newContextCommand(opts Options) *cobra.Command {
 				BaseRef:      baseRef,
 				IssueID:      issueID,
 				System:       system,
-				Review:       review,
 				Map:          mapOut,
 				BudgetTokens: budget,
 			})
@@ -96,7 +94,6 @@ func newContextCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&baseRef, "base", "", "git ref to diff against (implies --diff)")
 	cmd.Flags().StringVar(&issueID, "issue", "", "issue ID to dynamically assemble context for")
 	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts and active requirements for")
-	cmd.Flags().BoolVar(&review, "review", false, "filter to verification: review standards and affected invariants")
 	cmd.Flags().BoolVar(&mapOut, "map", false, "render the topology of all active Systems")
 	cmd.Flags().IntVar(&budget, "budget", contextpkt.DefaultBudgetTokens, "token budget cap for the context packet")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")

@@ -33,16 +33,15 @@ func newAffectedCommand(opts Options) *cobra.Command {
 				return failErr(opts, 1, err)
 			}
 
-			affected, err := check.FindAffectedRequirements(st, changed)
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
-
 			systems, err := check.FindAffectedSystems(st, changed)
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			affected = append(systems, affected...)
+			reqs, err := check.FindAffectedRequirements(st, systems)
+			if err != nil {
+				return failErr(opts, 1, err)
+			}
+			affected := append(systems, reqs...)
 
 			if jsonOut {
 				if affected == nil {
@@ -55,8 +54,12 @@ func newAffectedCommand(opts Options) *cobra.Command {
 
 			if tsv {
 				for _, r := range affected {
+					membership := r.System
+					if len(r.Systems) > 0 {
+						membership = strings.Join(r.Systems, ",")
+					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t\t%s\t%s\t%s\t%s\n",
-						r.ID, r.Type, r.Status, r.Meta, r.System, r.Title)
+						r.ID, r.Type, r.Status, r.Meta, membership, r.Title)
 				}
 				return nil
 			}

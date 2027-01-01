@@ -20,7 +20,7 @@ Use canonical domain **Terms** bolded as `**Term**` inside `term.definition`, `a
 
 ## No environment caches
 
-Leave CLI flags (`keel --help`), file layouts, and line numbers to the environment. Anchor `req` records with `scope[]`, `implemented_by[]`, and `verified_by[]` instead of restating code structure in prose.
+Leave CLI flags (`keel --help`), file layouts, and line numbers to the environment. Name the **Systems** a rule binds. Keep repository paths on the owning **System**.
 
 ## Hunt no-ops and sediment
 

@@ -3,6 +3,7 @@ package check
 import (
 	"fmt"
 	"os/exec"
+	"slices"
 	"sort"
 	"strings"
 
@@ -15,7 +16,8 @@ type AffectedRecord struct {
 	ID           string   `json:"id"`
 	Type         string   `json:"type"`
 	Status       string   `json:"status"`
-	Meta         string   `json:"meta"`
+	Meta         string   `json:"meta,omitempty"`
+	Systems      []string `json:"systems,omitempty"`
 	System       string   `json:"system,omitempty"`
 	Title        string   `json:"title"`
 	MatchedFiles []string `json:"matched_files"`
@@ -60,10 +62,15 @@ func GitChangedFiles(repoRoot, baseRef string) ([]string, error) {
 	return files, nil
 }
 
-// FindAffectedRequirements returns all active Requirements whose implemented_by,
-// verified_by, or scope globs match at least one path in changedFiles.
-func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]AffectedRecord, error) {
-	if len(changedFiles) == 0 {
+// FindAffectedRequirements matches active rules of directly affected Systems.
+func FindAffectedRequirements(st *store.Store, systems []AffectedRecord) ([]AffectedRecord, error) {
+	filesBySystem := make(map[string][]string)
+	for _, system := range systems {
+		if len(system.MatchedFiles) > 0 {
+			filesBySystem[system.System] = system.MatchedFiles
+		}
+	}
+	if len(filesBySystem) == 0 {
 		return nil, nil
 	}
 	files, err := st.ScanEntityFiles()
@@ -83,7 +90,12 @@ func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]Affecte
 		if req.Status != model.ReqStatusActive {
 			continue
 		}
-		matched := matchReqAgainstFiles(req, changedFiles)
+		var matched []string
+		for _, slug := range req.Systems {
+			matched = append(matched, filesBySystem[slug]...)
+		}
+		slices.Sort(matched)
+		matched = slices.Compact(matched)
 		if len(matched) == 0 {
 			continue
 		}
@@ -91,8 +103,7 @@ func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]Affecte
 			ID:           req.ID,
 			Type:         string(model.TypeReq),
 			Status:       string(req.Status),
-			Meta:         string(req.Level) + "/" + string(req.Verification),
-			System:       req.System,
+			Systems:      req.Systems,
 			Title:        req.Title,
 			MatchedFiles: matched,
 		})
@@ -102,40 +113,6 @@ func FindAffectedRequirements(st *store.Store, changedFiles []string) ([]Affecte
 		return affected[i].ID < affected[j].ID
 	})
 	return affected, nil
-}
-
-func matchReqAgainstFiles(req model.Requirement, changedFiles []string) []string {
-	matchedSet := make(map[string]bool)
-	for _, changed := range changedFiles {
-		normChanged := NormalizeRepoPath(changed)
-		if normChanged == "" {
-			continue
-		}
-		for _, a := range req.ImplementedBy {
-			if NormalizeRepoPath(a.Path) == normChanged {
-				matchedSet[normChanged] = true
-			}
-		}
-		for _, a := range req.VerifiedBy {
-			if NormalizeRepoPath(a.Path) == normChanged {
-				matchedSet[normChanged] = true
-			}
-		}
-		for _, g := range req.Scope {
-			if MatchGlob(g, normChanged) {
-				matchedSet[normChanged] = true
-			}
-		}
-	}
-	if len(matchedSet) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(matchedSet))
-	for f := range matchedSet {
-		out = append(out, f)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // FindAffectedSystems returns active Systems whose scope[] covers a changed file

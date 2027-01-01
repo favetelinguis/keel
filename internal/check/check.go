@@ -63,7 +63,6 @@ type loadedStore struct {
 	termByID  map[string]loadedTerm
 	issueByID map[string]loadedIssue
 	adrByID   map[string]loadedADR
-	reqByID   map[string]loadedReq
 }
 
 type loadedTerm struct {
@@ -114,9 +113,6 @@ func Run(st *store.Store, opts Options) (*Report, error) {
 	if err := checkADRGitImmutability(st, cfg, ls, opts.BaseRef, report); err != nil {
 		return nil, err
 	}
-	if err := checkRequirementsDisk(st, ls, report); err != nil {
-		return nil, err
-	}
 	if err := checkSystems(st, ls, pol, report); err != nil {
 		return nil, err
 	}
@@ -136,7 +132,6 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 		termByID:  make(map[string]loadedTerm),
 		issueByID: make(map[string]loadedIssue),
 		adrByID:   make(map[string]loadedADR),
-		reqByID:   make(map[string]loadedReq),
 	}
 	seenIDs := make(map[string]string) // id -> first relPath
 
@@ -328,11 +323,7 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 					Hint:     "fix schema violation in " + rel,
 				})
 			}
-			lr := loadedReq{path: rel, req: r}
-			ls.reqs = append(ls.reqs, lr)
-			if r.ID != "" {
-				ls.reqByID[r.ID] = lr
-			}
+			ls.reqs = append(ls.reqs, loadedReq{path: rel, req: r})
 		}
 	}
 
@@ -376,21 +367,6 @@ func checkEdgeTargets(ls *loadedStore, report *Report) {
 					Path:     la.path,
 					Message:  fmt.Sprintf("supersedes references unknown ADR %q", sup),
 					Hint:     "remove or update supersedes in " + la.path,
-				})
-			}
-		}
-	}
-
-	for _, lr := range ls.reqs {
-		for _, adrID := range lr.req.DerivedFrom {
-			if _, ok := ls.adrByID[adrID]; !ok {
-				report.Add(Diagnostic{
-					Severity: SeverityError,
-					Rule:     "dangling_edge",
-					ID:       lr.req.ID,
-					Path:     lr.path,
-					Message:  fmt.Sprintf("derived_from references unknown ADR %q", adrID),
-					Hint:     "remove or update derived_from in " + lr.path,
 				})
 			}
 		}

@@ -160,7 +160,9 @@ func checkDeprecatedSystemRefs(ls *loadedStore, bySlug map[string]model.System, 
 	}
 	for _, l := range ls.reqs {
 		if l.req.Status == model.ReqStatusActive {
-			warn(l.req.ID, l.path, l.req.System)
+			for _, slug := range l.req.Systems {
+				warn(l.req.ID, l.path, slug)
+			}
 		}
 	}
 }

@@ -1,11 +1,11 @@
 ---
 name: domain-modeling
-description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or superseding ADRs, mapping Systems, or anchoring Requirements.
+description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or superseding ADRs, mapping Systems, or defining Requirements.
 ---
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and anchoring **Requirements** once decisions crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`, `system`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
+Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and recording binding **Requirements** as they crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`, `system`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
 
 ## Querying the existing model
 
@@ -75,12 +75,8 @@ keel update "<slug>" --scope "<existing-path>"
 
 Once any **System** exists, every `--system` value must be a declared slug.
 
-### Anchor Requirements when invariants crystallise
+### Record binding Requirements
 
-When a durable behavioral invariant or constraint emerges that must stay verified against the codebase, record it as a **Requirement** anchored to real files/symbols:
+State what must be true, even before code exists. Name every **System** the rule applies to; when adding a **System**, consider whether it shares an existing rule. Read [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md#requirements) for the creation example.
 
-```bash
-keel new req "<requirement>" --system "<system>" --implemented-by "<path>[#<symbol>]|<how>" --verified-by "<path>[#<symbol>]|<how>"
-```
-
-Run `keel check` after adding or updating records to verify seals, anchors, and glossary integrity.
+Run `keel check` after adding or updating records to verify membership, topology, seals, and glossary integrity.

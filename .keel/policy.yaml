@@ -1,5 +1,4 @@
 check:
-    superseded_adr_ref: error
     glossary_avoid: error
     undefined_bold_term: warn
     system_cycle: warn

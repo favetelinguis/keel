@@ -24,41 +24,11 @@ func parsePolicySeverity(val string, defaultSev Severity) (Severity, bool) {
 }
 
 func checkPolicyLints(ls *loadedStore, pol model.Policy, report *Report) {
-	if sev, on := parsePolicySeverity(pol.Check.SupersededADRRef, SeverityError); on {
-		checkSupersededADRRefs(ls, sev, report)
-	}
 	if sev, on := parsePolicySeverity(pol.Check.GlossaryAvoid, SeverityError); on {
 		checkGlossaryAvoid(ls, sev, report)
 	}
 	if sev, on := parsePolicySeverity(pol.Check.UndefinedBoldTerm, SeverityWarn); on {
 		checkUndefinedBoldTerms(ls, sev, report)
-	}
-}
-
-func checkSupersededADRRefs(ls *loadedStore, sev Severity, report *Report) {
-	supersededBy := make(map[string][]string)
-	for _, la := range ls.adrs {
-		for _, sup := range la.adr.Supersedes {
-			supersededBy[sup] = append(supersededBy[sup], la.adr.ID)
-		}
-	}
-
-	for _, lr := range ls.reqs {
-		if lr.req.Status != model.ReqStatusActive {
-			continue
-		}
-		for _, adrID := range lr.req.DerivedFrom {
-			if by := supersededBy[adrID]; len(by) > 0 {
-				report.Add(Diagnostic{
-					Severity: sev,
-					Rule:     "superseded_adr_ref",
-					ID:       lr.req.ID,
-					Path:     lr.path,
-					Message:  fmt.Sprintf("active requirement %s derives from superseded ADR %s (superseded by %s)", lr.req.ID, adrID, strings.Join(by, ", ")),
-					Hint:     fmt.Sprintf("review %s and update derived_from[] to reference %s", lr.path, strings.Join(by, ", ")),
-				})
-			}
-		}
 	}
 }
 
@@ -224,14 +194,5 @@ func reqProseTexts(r model.Requirement) []string {
 	texts = append(texts, r.Flow...)
 	texts = append(texts, r.Must...)
 	texts = append(texts, r.Dont...)
-	for _, a := range r.ImplementedBy {
-		texts = append(texts, a.How)
-	}
-	for _, a := range r.VerifiedBy {
-		texts = append(texts, a.How)
-	}
-	for _, src := range r.Sources {
-		texts = append(texts, src.Note)
-	}
 	return texts
 }

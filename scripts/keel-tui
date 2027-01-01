@@ -509,20 +509,13 @@ cmd_preview() {
           "# " + (.title | safe_md) + "\n\n" +
           meta_line([
             "`\(.id)`",
-            "**\(.level)**",
             "**\(.status)**",
-            "verify: `\(.verification)`",
-            (if (.system // "") != "" then "system: `\(.system)`" else null end),
-            (if ((.derived_from // []) | length) > 0 then "from: " + ((.derived_from // []) | map("`\(.)`") | join(", ")) else null end)
+            "systems: " + (.systems | map("`\(.)`") | join(", "))
           ]) + "\n\n---\n\n" +
           (.summary | safe_md) + "\n" +
           numbered_section("Flow"; ((.flow // []) | map(safe_md))) +
           bullet_section("Must"; ((.must // []) | map(safe_md))) +
-          bullet_section("Don'\''t"; ((.dont // []) | map(safe_md))) +
-          bullet_section("Scope"; ((.scope // []) | map("`\(.)`"))) +
-          bullet_section("Implemented By"; ((.implemented_by // []) | map("`\(.path)" + (if (.symbol // "") != "" then "#\(.symbol)" else "" end) + "` — " + (.how | safe_md)))) +
-          bullet_section("Verified By"; ((.verified_by // []) | map("`\(.path)" + (if (.symbol // "") != "" then "#\(.symbol)" else "" end) + "` — " + (.how | safe_md)))) +
-          sources_section
+          bullet_section("Don'\''t"; ((.dont // []) | map(safe_md)))
 
         elif .type == "system" then
           "# " + (.title | safe_md) + "\n\n" +
@@ -550,13 +543,8 @@ cmd_map_preview() {
 
 cmd_file_context() {
   file=${1:-}
-  flag=${2:-}
   [ -n "$file" ] || exit 0
-  if [ "$flag" = "--review" ]; then
-    keel context --for "$file" --review | render_markdown
-  else
-    keel context --for "$file" | render_markdown
-  fi
+  keel context --for "$file" | render_markdown
 }
 
 cmd_edit() {
@@ -650,12 +638,11 @@ cmd_files() {
   git ls-files | fzf \
     --prompt='files > ' \
     --layout=reverse \
-    --header='Enter: edit file | Alt-R: --review invariants | Esc: back' \
+    --header='Enter: edit file | Esc: back' \
     --preview="\"$SELF\" --_file_context {}" \
     --preview-window='right:65%:wrap-word' \
     --preview-wrap-sign='' \
     --color="$FZF_MODUS_COLOR" \
-    --bind "alt-r:preview(\"$SELF\" --_file_context {} --review)" \
     --bind 'enter:execute(${EDITOR:-vi} {})' || true
 }
 

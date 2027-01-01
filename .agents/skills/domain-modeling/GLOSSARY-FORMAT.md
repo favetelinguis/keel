@@ -19,14 +19,8 @@ keel new term "<Canonical Term>" --definition "<what it is>" --avoid "<synonym1>
 
 ## Requirements
 
-Create with:
-
 ```bash
-keel new req "<Requirement>" --system "<system>" --implemented-by "<path>[#<symbol>]|<how>" --verified-by "<path>[#<symbol>]|<how>"
+keel new req "<title>" --system "<slug>" --summary "<binding rule>"
 ```
 
-### Rules
-
-- **State a verifiable invariant**, not an implementation recipe.
-- **Pick the level.** `--level behavior` (default) describes a flow; `--level invariant` a cross-cutting rule. Omit `--system` on a rule spanning **Systems** and give it a broad `--scope`.
-- **Anchor to real code** (`path` or `path#symbol` with `|how` rationale) so `keel check` detects drift when anchored code moves or disappears and `keel context --for <path>` surfaces the requirement before edits.
+Repeat `--system` for a shared rule. Add flow, must, or dont only when the summary is insufficient. Put delivery evidence in the **Issue** and file scope on the owning **System**.

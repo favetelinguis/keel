@@ -1,39 +1,18 @@
 id: REQ-20261229-ce41
 type: req
 title: Deterministic Token-Budgeted Context Packet Assembly
+systems:
+  - contextpkt
+  - cli
 status: active
-level: behavior
-verification: automated
-derived_from:
-  - ADR-20261229-7d86
-  - ADR-20261229-ba11
-summary: Dynamically assemble a single budget-capped **Context Packet** for file paths, an **Issue**, a **System**, a Git diff, or the whole **System** map without storing mutable-to-mutable links.
+summary: Assemble a deterministic, token-budgeted **Context Packet** for an **Issue**, **System**, path, diff, or whole-System map.
 flow:
-  - Resolve owning Systems from scope[], issue.system, or --system and show 1-hop depends_on and used_by
-  - Match active Requirements via scope globs, anchors, Git diff (--diff/--base), System filter, or synonym-expanded FTS5
-  - Expand 1-hop parent ADRs from derived_from[] and auto-extract only referenced **Term** definitions
-  - Render deterministically within the requested token budget, compacting ADRs and Terms before omitting Requirements
+  - Identify direct Systems from explicit selection, Issue membership, or the scopes covering requested paths.
+  - Match active Requirements by System membership and preserve useful explicit Issue references and synonym matches.
+  - Show one-hop System contracts and define only referenced Terms.
 must:
-  - Produce deterministic output for identical Store state and flags
-  - Include only Terms actually referenced in the assembled Systems, Requirements, and ADRs
-  - Include unscoped Requirements whose scope[] intersects the selected System
-  - Render the whole active System topology sorted by slug for --map
-dont:
-  - Store manual issue.touches or term-reference lists in YAML files
-scope:
-  - internal/contextpkt/**
-  - internal/cli/context.go
-implemented_by:
-  - path: internal/contextpkt/assemble.go
-    how: Dynamic retrieval of matched Systems, Requirements, parent ADRs, and referenced Terms
-  - path: internal/contextpkt/contextpkt.go
-    how: Deterministic token-budgeted Context Packet rendering
-verified_by:
-  - path: internal/contextpkt/contextpkt_test.go
-    how: Unit tests for budget truncation, ADR/Term degradation, and deterministic packet assembly
-  - path: internal/cli/context_test.go
-    how: CLI integration tests for --for, --diff/--base, --issue, --system, and --review modes
-  - path: internal/cli/system_test.go
-    how: CLI tests for --map, System resolution, and cross-system Requirements
+  - Deduplicate shared records and exclude rules implied only by a contract.
+  - Compact output to the token budget and report omissions deterministically.
+  - Render the active System map sorted by slug.
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2026-12-30T08:10:13Z
+updated_at: 2027-01-01T11:31:08Z

@@ -2,28 +2,24 @@ package contextpkt
 
 import (
 	"fmt"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode"
 
-	"github.com/favetelinguis/keel/internal/check"
 	"github.com/favetelinguis/keel/internal/model"
 )
 
 // DefaultBudgetTokens is the default token cap for a Context Packet.
 const DefaultBudgetTokens = 1000
 
-// RankedRequirement pairs a Requirement with its match tier/reason.
+// RankedRequirement pairs a Requirement with its match reason.
 type RankedRequirement struct {
 	Requirement model.Requirement `json:"requirement"`
 	MatchReason string            `json:"match_reason"`
-	tier        int
-	globScore   globSpecificity
 }
 
-// ADRSummary is a 1-line rationale summary for a parent ADR.
+// ADRSummary is a 1-line rationale summary for an ADR.
 type ADRSummary struct {
 	ID        string `json:"id"`
 	Title     string `json:"title"`
@@ -69,193 +65,6 @@ type RenderedPacket struct {
 
 	CompactedSystems int `json:"compacted_systems,omitempty"`
 	OmittedSystems   int `json:"omitted_systems,omitempty"`
-}
-
-type globSpecificity struct {
-	doubleStars int
-	literalSegs int
-	wildcards   int
-	literalLen  int
-	pattern     string
-}
-
-func scoreGlob(pattern string) globSpecificity {
-	pat := filepath.ToSlash(strings.TrimSpace(pattern))
-	pat = strings.TrimPrefix(pat, "./")
-	pat = strings.TrimSuffix(pat, "/")
-
-	s := globSpecificity{pattern: pat}
-	for _, seg := range strings.Split(pat, "/") {
-		if seg == "" {
-			continue
-		}
-		if !strings.ContainsAny(seg, "*?") {
-			s.literalSegs++
-		}
-	}
-	for i := 0; i < len(pat); i++ {
-		switch pat[i] {
-		case '*':
-			if i+1 < len(pat) && pat[i+1] == '*' {
-				s.doubleStars++
-				s.wildcards++
-				i++
-			} else {
-				s.wildcards++
-			}
-		case '?':
-			s.wildcards++
-		default:
-			if pat[i] != '/' {
-				s.literalLen++
-			}
-		}
-	}
-	return s
-}
-
-func (a globSpecificity) narrowerThan(b globSpecificity) bool {
-	if a.doubleStars != b.doubleStars {
-		return a.doubleStars < b.doubleStars
-	}
-	if a.literalSegs != b.literalSegs {
-		return a.literalSegs > b.literalSegs
-	}
-	if a.wildcards != b.wildcards {
-		return a.wildcards < b.wildcards
-	}
-	if a.literalLen != b.literalLen {
-		return a.literalLen > b.literalLen
-	}
-	return a.pattern < b.pattern
-}
-
-// RankForPaths matches active Requirements against repo-relative paths in strict
-// specificity order:
-//  1. exact implemented_by / verified_by path matches
-//  2. scope[] glob matches ordered narrowest-first
-//  3. level: behavior requirements of matching Systems, including owners
-func RankForPaths(reqs []model.Requirement, paths []string, owners ...string) []RankedRequirement {
-	normPaths := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if np := check.NormalizeRepoPath(p); np != "" {
-			normPaths = append(normPaths, np)
-		}
-	}
-	if len(normPaths) == 0 {
-		return nil
-	}
-
-	matched := make(map[string]RankedRequirement)
-	matchedSystems := make(map[string]bool)
-	for _, o := range owners {
-		matchedSystems[o] = true
-	}
-
-	for _, req := range reqs {
-		if req.Status != model.ReqStatusActive {
-			continue
-		}
-		if exactPath := matchExactAnchor(req, normPaths); exactPath != "" {
-			matched[req.ID] = RankedRequirement{
-				Requirement: req,
-				MatchReason: "exact:" + exactPath,
-				tier:        1,
-			}
-			if req.System != "" {
-				matchedSystems[req.System] = true
-			}
-			continue
-		}
-		if bestGlob, ok := matchBestScopeGlob(req, normPaths); ok {
-			matched[req.ID] = RankedRequirement{
-				Requirement: req,
-				MatchReason: "scope:" + bestGlob.pattern,
-				tier:        2,
-				globScore:   bestGlob,
-			}
-			if req.System != "" {
-				matchedSystems[req.System] = true
-			}
-		}
-	}
-
-	// Tier 3: level: behavior requirements of matching Systems
-	for _, req := range reqs {
-		if req.Status != model.ReqStatusActive {
-			continue
-		}
-		if _, exists := matched[req.ID]; exists {
-			continue
-		}
-		if req.Level == model.ReqLevelBehavior && req.System != "" && matchedSystems[req.System] {
-			matched[req.ID] = RankedRequirement{
-				Requirement: req,
-				MatchReason: "system:" + req.System,
-				tier:        3,
-			}
-		}
-	}
-
-	out := make([]RankedRequirement, 0, len(matched))
-	for _, r := range matched {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].tier != out[j].tier {
-			return out[i].tier < out[j].tier
-		}
-		if out[i].tier == 2 && out[i].globScore != out[j].globScore {
-			return out[i].globScore.narrowerThan(out[j].globScore)
-		}
-		return out[i].Requirement.ID < out[j].Requirement.ID
-	})
-	return out
-}
-
-func matchExactAnchor(req model.Requirement, normPaths []string) string {
-	for _, np := range normPaths {
-		for _, a := range req.ImplementedBy {
-			if check.NormalizeRepoPath(a.Path) == np {
-				return np
-			}
-		}
-		for _, a := range req.VerifiedBy {
-			if check.NormalizeRepoPath(a.Path) == np {
-				return np
-			}
-		}
-	}
-	return ""
-}
-
-func matchBestScopeGlob(req model.Requirement, normPaths []string) (globSpecificity, bool) {
-	var best globSpecificity
-	found := false
-	for _, g := range req.Scope {
-		for _, np := range normPaths {
-			if check.MatchGlob(g, np) {
-				sc := scoreGlob(g)
-				if !found || sc.narrowerThan(best) {
-					best = sc
-					found = true
-				}
-			}
-		}
-	}
-	return best, found
-}
-
-// FilterForReview filters ranked requirements to verification: review standards
-// and level: invariant requirements.
-func FilterForReview(reqs []RankedRequirement) []RankedRequirement {
-	out := make([]RankedRequirement, 0, len(reqs))
-	for _, r := range reqs {
-		if r.Requirement.Verification == model.ReqVerificationReview || r.Requirement.Level == model.ReqLevelInvariant {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 // SummarizeADR produces a 1-line rationale summary from an ADR.
@@ -479,7 +288,7 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 		if b.Len() > 0 {
 			b.WriteString("\n")
 		}
-		b.WriteString("## Parent ADRs\n")
+		b.WriteString("## ADRs\n")
 		for i, a := range pkt.ADRs {
 			switch adrModes[i] {
 			case renderFull:
@@ -531,7 +340,7 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 
 func writeFullReq(b *strings.Builder, r RankedRequirement) {
 	req := r.Requirement
-	_, _ = fmt.Fprintf(b, "### %s: %s [%s/%s]\n", req.ID, req.Title, req.Level, req.Verification)
+	_, _ = fmt.Fprintf(b, "### %s: %s\n", req.ID, req.Title)
 	_, _ = fmt.Fprintf(b, "%s\n", strings.TrimSpace(req.Summary))
 	if len(req.Flow) > 0 {
 		b.WriteString("Flow: ")
@@ -552,5 +361,5 @@ func writeCompactReq(b *strings.Builder, r RankedRequirement) {
 	if len(sum) > 80 {
 		sum = strings.TrimSpace(sum[:77]) + "..."
 	}
-	_, _ = fmt.Fprintf(b, "- %s [%s/%s]: %s — %s\n", req.ID, req.Level, req.Verification, req.Title, sum)
+	_, _ = fmt.Fprintf(b, "- %s: %s — %s\n", req.ID, req.Title, sum)
 }

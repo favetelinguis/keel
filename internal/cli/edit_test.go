@@ -47,7 +47,8 @@ func TestEditHappyPathAllEntities(t *testing.T) {
 	assertExitCode(t, adrRes, 0)
 	adrID := extractCreatedID(t, adrRes.Stdout, "adr")
 
-	reqRes := execCLI(t, dir, "new", "req", "Original req title", "--summary", "Original summary.")
+	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
+	reqRes := execCLI(t, dir, "new", "req", "--system", "ledger-core", "Original req title", "--summary", "Original summary.")
 	assertExitCode(t, reqRes, 0)
 	reqID := extractCreatedID(t, reqRes.Stdout, "req")
 
@@ -209,6 +210,7 @@ fi
 func TestNewEditAllEntities(t *testing.T) {
 	dir := initGitRepo(t)
 	assertExitCode(t, execCLI(t, dir, "init"), 0)
+	mustCLI(t, dir, "new", "system", "Core", "--summary", "Owns the core rules.")
 
 	scriptDir := t.TempDir()
 
@@ -250,7 +252,11 @@ func TestNewEditAllEntities(t *testing.T) {
 				`sed -i.bak '`+tc.sedExpr+`' "$1"`)
 			env := append(os.Environ(), "EDITOR="+editor)
 
-			res := execCLIWithEnv(t, dir, env, "new", tc.entityType, "--edit")
+			args := []string{"new", tc.entityType, "--edit"}
+			if tc.entityType == "req" {
+				args = append(args, "--system", "core")
+			}
+			res := execCLIWithEnv(t, dir, env, args...)
 			assertExitCode(t, res, 0)
 
 			id := extractCreatedID(t, res.Stdout, tc.prefix)
@@ -297,7 +303,8 @@ func TestFzfCompositionPrimitivesAllEntities(t *testing.T) {
 	assertExitCode(t, adrRes, 0)
 	adrID := extractCreatedID(t, adrRes.Stdout, "ADR")
 
-	reqRes := execCLI(t, dir, "new", "req", "Ledger append flow", "--summary", "All writes append.")
+	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
+	reqRes := execCLI(t, dir, "new", "req", "--system", "ledger-core", "Ledger append flow", "--summary", "All writes append.")
 	assertExitCode(t, reqRes, 0)
 	reqID := extractCreatedID(t, reqRes.Stdout, "REQ")
 
@@ -309,8 +316,8 @@ func TestFzfCompositionPrimitivesAllEntities(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSpace(tsvRes.Stdout), "\n")
-	if len(lines) != 4 {
-		t.Fatalf("expected 4 TSV rows, got %d:\n%s", len(lines), tsvRes.Stdout)
+	if len(lines) != 5 {
+		t.Fatalf("expected 5 TSV rows, got %d:\n%s", len(lines), tsvRes.Stdout)
 	}
 
 	seen := map[string]string{}

@@ -359,26 +359,26 @@ func TestSystemContext(t *testing.T) {
 		assertContains(t, out, "## Systems", "index:", "-> store: Reads YAML", "<- web: Queries search")
 	})
 
-	mustCLI(t, repo, "new", "req", "Index flow", "--system", "index", "--summary", "behaves", "--scope", "store/**", "--verification", "review")
-	mustCLI(t, repo, "new", "req", "Everywhere rule", "--level", "invariant", "--summary", "all", "--scope", "**/*.go", "--verification", "review")
-	mustCLI(t, repo, "new", "req", "Web only", "--level", "invariant", "--summary", "web", "--scope", "web/**", "--verification", "review")
+	mustCLI(t, repo, "new", "req", "Index flow", "--system", "index", "--summary", "behaves")
+	mustCLI(t, repo, "new", "req", "Shared rule", "--system", "store", "--system", "index", "--summary", "shared")
+	mustCLI(t, repo, "new", "req", "Web only", "--system", "web", "--summary", "web")
 
-	t.Run("for path pulls behavior reqs of the owner", func(t *testing.T) {
-		assertContains(t, mustCLI(t, repo, "context", "--for", "index/b.go"), "Index flow")
+	t.Run("for path pulls rules of its owner", func(t *testing.T) {
+		assertContains(t, mustCLI(t, repo, "context", "--for", "index/b.go"), "Index flow", "Shared rule")
 	})
 
-	t.Run("system pulls intersecting unscoped reqs", func(t *testing.T) {
+	t.Run("system pulls shared rules, not rules of dependents", func(t *testing.T) {
 		out := mustCLI(t, repo, "context", "--system", "index")
-		assertContains(t, out, "Index flow", "Everywhere rule", "## Systems")
+		assertContains(t, out, "Index flow", "Shared rule", "## Systems")
 		if strings.Contains(out, "Web only") {
-			t.Fatalf("non-intersecting req leaked:\n%s", out)
+			t.Fatalf("unrelated rule leaked:\n%s", out)
 		}
 	})
 
 	t.Run("issue", func(t *testing.T) {
 		out := mustCLI(t, repo, "new", "issue", "Tweak", "--system", "store")
 		id := regexp.MustCompile(`ISS-\d{8}-[0-9a-f]{4}`).FindString(out)
-		assertContains(t, mustCLI(t, repo, "context", "--issue", id), "## Systems", "<- index: Reads YAML", "Everywhere rule")
+		assertContains(t, mustCLI(t, repo, "context", "--issue", id), "## Systems", "<- index: Reads YAML", "Shared rule")
 	})
 
 	t.Run("affected", func(t *testing.T) {
@@ -395,10 +395,10 @@ func TestSystemContext(t *testing.T) {
 		writeRepoFile(t, repo, "store/a.go", "changed\n")
 		out := mustCLI(t, repo, "affected", "--tsv")
 		assertContains(t, out, "\tsystem\t\tactive\tdirect\tstore\t", "\tsystem\t\tactive\tused_by=store\tindex\t")
-		if strings.Contains(out, "\tweb\t") {
-			t.Fatalf("transitive dependent leaked:\n%s", out)
+		if strings.Contains(out, "\tweb\t") || strings.Contains(out, "Index flow") {
+			t.Fatalf("transitive dependent or downstream-only rule leaked:\n%s", out)
 		}
-		assertContains(t, mustCLI(t, repo, "affected"), "downstream of store", "Everywhere rule")
+		assertContains(t, mustCLI(t, repo, "affected"), "downstream of store", "Shared rule")
 	})
 }
 

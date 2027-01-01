@@ -19,7 +19,7 @@ func newCheckCommand(opts Options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Verify store integrity, ADR immutability, requirement anchors, and policy lints",
+		Short: "Verify store integrity, ADR immutability, System topology, and policy lints",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			st, err := store.Open(opts.WorkDir)

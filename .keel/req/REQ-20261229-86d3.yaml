@@ -1,11 +1,10 @@
 id: REQ-20261229-86d3
 type: req
 title: Self-Contained Embedded Skills and AGENTS.md Steering Installer
+systems:
+  - install
+  - cli
 status: active
-level: behavior
-verification: automated
-derived_from:
-  - ADR-20261229-94a2
 summary: Embed adapted engineering skills and the AGENTS.md steering template inside the keel binary and install them idempotently via keel install.
 flow:
   - keel install writes embedded skills into .agents/skills/ (or ~/.agents/skills/ with --global)
@@ -14,19 +13,5 @@ flow:
 must:
   - Preserve all user-authored content outside the keel marker fences in AGENTS.md
   - Ship all skills and templates embedded via //go:embed with zero external runtime dependencies
-dont:
-  - Overwrite user edits in AGENTS.md outside the marker-fenced steering block
-scope:
-  - internal/install/**
-  - skills/**
-  - templates/**
-implemented_by:
-  - path: internal/install/install.go
-    how: Installs embedded skills and idempotent marker-fenced AGENTS.md steering block
-  - path: internal/cli/install.go
-    how: CLI entry point for keel install (--global, --force, --no-agents-md)
-verified_by:
-  - path: internal/cli/install_test.go
-    how: Idempotent skill installation and AGENTS.md marker preservation tests
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2026-12-29T19:52:02Z
+updated_at: 2027-01-01T11:31:08Z

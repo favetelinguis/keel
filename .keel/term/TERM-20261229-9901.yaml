@@ -1,10 +1,10 @@
 id: TERM-20261229-9901
 type: term
 name: Requirement
-definition: A living record (req) describing either a behavioral flow or a cross-cutting invariant/review standard, anchored to repository files, globs, or verification checks.
+definition: A binding behavior, quality, or architectural constraint that applies to one or more declared **System** records.
 avoid:
   - Coding standard
   - living ADR
   - doc page
 created_at: 2026-12-29T19:51:10Z
-updated_at: 2026-12-29T23:06:53Z
+updated_at: 2027-01-01T11:31:08Z

@@ -1,280 +1,16 @@
 package cli_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/favetelinguis/keel/internal/cli"
 )
-
-func TestNewReqTemplate(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	res := execCLI(t, repo, "new", "req", "--template")
-	assertExitCode(t, res, 0)
-	if res.Stderr != "" {
-		t.Fatalf("expected empty stderr, got: %s", res.Stderr)
-	}
-
-	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(res.Stdout), &doc); err != nil {
-		t.Fatalf("template output is not valid YAML: %v\n%s", err, res.Stdout)
-	}
-	if doc["type"] != "req" {
-		t.Fatalf("expected type=req, got %v", doc["type"])
-	}
-	if doc["status"] != "active" {
-		t.Fatalf("expected status=active, got %v", doc["status"])
-	}
-	if doc["level"] != "behavior" {
-		t.Fatalf("expected level=behavior, got %v", doc["level"])
-	}
-	if doc["verification"] != "automated" {
-		t.Fatalf("expected verification=automated, got %v", doc["verification"])
-	}
-
-	reqDir := filepath.Join(repo, ".keel", "req")
-	if _, err := os.Stat(reqDir); err == nil {
-		entries, _ := os.ReadDir(reqDir)
-		if len(entries) > 0 {
-			t.Fatalf("expected no files in .keel/req/, found %d", len(entries))
-		}
-	}
-}
-
-func TestNewReqCreateAndApply(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	declareSystems(t, repo, "core", "cli")
-
-	t.Run("new req creates canonical YAML with creation-time ID", func(t *testing.T) {
-		res := execCLICustom(t, cli.Options{
-			WorkDir: repo,
-			Clock:   func() time.Time { return time.Date(2026, 4, 5, 14, 30, 0, 0, time.UTC) },
-			Rand:    bytes.NewReader([]byte{0x12, 0x34}),
-		}, "new", "req", "Incremental SQLite Index Sync",
-			"--system", "core",
-			"--level", "behavior",
-			"--verification", "automated",
-			"--derived-from", "ADR-20260405-abcd",
-			"--summary", "Index rebuilds incrementally from YAML file mtimes and SHA-256 hashes.",
-			"--flow", "Scan .keel/<type>/*.yaml files",
-			"--flow", "Upsert changed entities into SQLite in a single transaction",
-			"--must", "Never require a manual sync command",
-			"--dont", "Do not store source-of-truth state only in SQLite",
-			"--scope", "internal/index/**/*.go",
-			"--implemented-by", "internal/index/index.go#Sync|Incremental sync loop",
-			"--verified-by", "internal/cli/term_test.go|End-to-end index rebuild test",
-			"--source", "https://sqlite.org/fts5.html|FTS5 documentation",
-		)
-		assertExitCode(t, res, 0)
-		if res.Stderr != "" {
-			t.Fatalf("expected empty stderr, got: %s", res.Stderr)
-		}
-		if !strings.Contains(res.Stdout, "REQ-20260405-1234") {
-			t.Fatalf("expected ID REQ-20260405-1234 in stdout:\n%s", res.Stdout)
-		}
-
-		yamlPath := filepath.Join(repo, ".keel", "req", "REQ-20260405-1234.yaml")
-		data, err := os.ReadFile(yamlPath)
-		assertNoError(t, err)
-
-		var doc map[string]any
-		assertNoError(t, yaml.Unmarshal(data, &doc))
-		if doc["title"] != "Incremental SQLite Index Sync" {
-			t.Fatalf("unexpected title: %v", doc["title"])
-		}
-		if doc["level"] != "behavior" || doc["verification"] != "automated" || doc["status"] != "active" {
-			t.Fatalf("unexpected metadata: level=%v verification=%v status=%v", doc["level"], doc["verification"], doc["status"])
-		}
-	})
-
-	t.Run("apply -f - creates invariant requirement and updates existing requirement", func(t *testing.T) {
-		input := `type: req
-title: External Black-Box Tests Only
-system: cli
-status: active
-level: invariant
-verification: review
-summary: Tests must use package <pkg>_test and pure Go stdlib testing.
-must:
-  - Use table-driven t.Run subtests with t.Helper() utilities
-dont:
-  - Do not import assertion frameworks
-scope:
-  - "internal/**/*_test.go"
-`
-		res := execCLIWithInput(t, repo, strings.NewReader(input), "apply", "-f", "-")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "Created req REQ-") {
-			t.Fatalf("expected Created req in stdout:\n%s", res.Stdout)
-		}
-
-		// Update existing REQ-20260405-1234 via apply -f -
-		updateInput := `id: REQ-20260405-1234
-type: req
-title: Incremental SQLite Index Sync (Updated)
-system: core
-status: deprecated
-level: behavior
-verification: automated
-derived_from:
-  - ADR-20260405-abcd
-summary: Updated summary for incremental index sync.
-scope:
-  - "internal/index/**/*.go"
-`
-		res = execCLIWithInput(t, repo, strings.NewReader(updateInput), "apply", "-f", "-")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "Updated req REQ-20260405-1234") {
-			t.Fatalf("expected Updated req in stdout:\n%s", res.Stdout)
-		}
-	})
-
-	t.Run("validation rejects cap violations and invalid enums", func(t *testing.T) {
-		tooLongSummary := strings.Repeat("a", 401)
-		res := execCLI(t, repo, "new", "req", "Bad Summary", "--summary", tooLongSummary)
-		assertExitCode(t, res, 1)
-		if !strings.Contains(res.Stderr, "400") {
-			t.Fatalf("expected 400 char cap error, got: %s", res.Stderr)
-		}
-
-		res = execCLI(t, repo, "new", "req", "Bad Level", "--summary", "ok", "--level", "bogus")
-		assertExitCode(t, res, 1)
-
-		res = execCLI(t, repo, "new", "req", "Bad Verification", "--summary", "ok", "--verification", "manual")
-		assertExitCode(t, res, 1)
-
-		res = execCLI(t, repo, "new", "req", "Bad Derived", "--summary", "ok", "--derived-from", "ISSUE-20260405-1234")
-		assertExitCode(t, res, 1)
-	})
-}
-
-func TestReqShowListAndSearch(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	declareSystems(t, repo, "core", "cli")
-
-	// Create a system-level active req
-	sysRes := execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 14, 0, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0xaa, 0x01}),
-	}, "new", "req", "Index Rebuild Flow",
-		"--system", "core",
-		"--level", "behavior",
-		"--verification", "automated",
-		"--derived-from", "ADR-20260405-abcd",
-		"--summary", "Rebuilds SQLite FTS5 index from canonical YAML files.",
-		"--flow", "Scan YAML files",
-		"--flow", "Upsert changed rows",
-		"--must", "Recover automatically if index.db is deleted",
-		"--dont", "Never require manual sync",
-		"--implemented-by", "internal/index/index.go#Open|Opens and syncs DB",
-		"--verified-by", "internal/cli/term_test.go|Tests index recovery",
-	)
-	assertExitCode(t, sysRes, 0)
-
-	// Create an invariant-level review req (deprecated)
-	invRes := execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 14, 5, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0xbb, 0x02}),
-	}, "new", "req", "Pure Stdlib Testing",
-		"--system", "cli",
-		"--status", "deprecated",
-		"--level", "invariant",
-		"--verification", "review",
-		"--summary", "Use pure Go stdlib testing without assertion frameworks.",
-		"--must", "Write external black-box tests",
-		"--dont", "Do not import testify",
-		"--scope", "internal/**/*_test.go",
-	)
-	assertExitCode(t, invRes, 0)
-
-	t.Run("show renders system flow, parent ADR, and code anchors", func(t *testing.T) {
-		res := execCLI(t, repo, "show", "REQ-20260405-aa01")
-		assertExitCode(t, res, 0)
-		for _, want := range []string{
-			"REQ-20260405-aa01",
-			"Index Rebuild Flow",
-			"behavior",
-			"automated",
-			"ADR-20260405-abcd",
-			"Scan YAML files",
-			"Upsert changed rows",
-			"Recover automatically if index.db is deleted",
-			"Never require manual sync",
-			"internal/index/index.go#Open",
-			"internal/cli/term_test.go",
-		} {
-			if !strings.Contains(res.Stdout, want) {
-				t.Fatalf("expected %q in show output:\n%s", want, res.Stdout)
-			}
-		}
-	})
-
-	t.Run("show renders invariant rules and scope", func(t *testing.T) {
-		res := execCLI(t, repo, "show", "REQ-20260405-bb02")
-		assertExitCode(t, res, 0)
-		for _, want := range []string{
-			"REQ-20260405-bb02",
-			"Pure Stdlib Testing",
-			"invariant",
-			"review",
-			"deprecated",
-			"Write external black-box tests",
-			"Do not import testify",
-			"internal/**/*_test.go",
-		} {
-			if !strings.Contains(res.Stdout, want) {
-				t.Fatalf("expected %q in show output:\n%s", want, res.Stdout)
-			}
-		}
-	})
-
-	t.Run("list filters requirements by --type, --system, and --status", func(t *testing.T) {
-		res := execCLI(t, repo, "list", "--type", "req", "--system", "core", "--status", "active", "--tsv")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "REQ-20260405-aa01") {
-			t.Fatalf("expected aa01 in list:\n%s", res.Stdout)
-		}
-		if strings.Contains(res.Stdout, "REQ-20260405-bb02") {
-			t.Fatalf("did not expect bb02 in core/active list:\n%s", res.Stdout)
-		}
-
-		res = execCLI(t, repo, "list", "--type", "req", "--status", "deprecated", "--tsv")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "REQ-20260405-bb02") || strings.Contains(res.Stdout, "REQ-20260405-aa01") {
-			t.Fatalf("unexpected deprecated list:\n%s", res.Stdout)
-		}
-	})
-
-	t.Run("search indexes requirement flows and rules and filters by --system and --status", func(t *testing.T) {
-		res := execCLI(t, repo, "search", "testify", "--type", "req", "--system", "cli")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "REQ-20260405-bb02") {
-			t.Fatalf("expected bb02 in search results:\n%s", res.Stdout)
-		}
-
-		res = execCLI(t, repo, "search", "FTS5", "--type", "req", "--status", "active")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "REQ-20260405-aa01") {
-			t.Fatalf("expected aa01 in search results:\n%s", res.Stdout)
-		}
-	})
-}
 
 func runGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
@@ -293,115 +29,227 @@ func runGit(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(out))
 }
 
-func TestAffected(t *testing.T) {
+var retiredReqFields = []string{"system", "level", "verification", "implemented_by", "verified_by", "scope", "derived_from", "sources"}
+
+func TestReqBeforeImplementation(t *testing.T) {
 	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	// Create initial source files and commit them as base
-	assertNoError(t, os.MkdirAll(filepath.Join(repo, "internal", "index"), 0o755))
-	assertNoError(t, os.MkdirAll(filepath.Join(repo, "internal", "cli"), 0o755))
-	assertNoError(t, os.WriteFile(filepath.Join(repo, "internal", "index", "index.go"), []byte("package index\n"), 0o644))
-	assertNoError(t, os.WriteFile(filepath.Join(repo, "internal", "cli", "cli_test.go"), []byte("package cli_test\n"), 0o644))
-	assertNoError(t, os.WriteFile(filepath.Join(repo, "README.md"), []byte("# readme\n"), 0o644))
-
-	// Create 3 requirements:
-	// 1. Active req matching internal/index/index.go via implemented_by
-	res := execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 15, 0, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0x11, 0x01}),
-	}, "new", "req", "Index Sync",
-		"--summary", "Index sync requirement",
-		"--implemented-by", "internal/index/index.go|Sync loop",
-	)
+	mustCLI(t, repo, "init")
+	run := func(extra ...string) cliResult {
+		return execCLI(t, repo, append([]string{"new", "req", "Redact credentials", "--summary", "Exclude credentials from logs."}, extra...)...)
+	}
+	assertRejected := func(res cliResult, want string) {
+		t.Helper()
+		if res.ExitCode == 0 {
+			t.Fatal("invalid Requirement was accepted")
+		}
+		assertContains(t, res.Stderr, want)
+		matches, err := filepath.Glob(filepath.Join(repo, ".keel/req/*.yaml"))
+		assertNoError(t, err)
+		if len(matches) != 0 {
+			t.Fatalf("invalid writes: %v", matches)
+		}
+	}
+	assertRejected(run("--system", "api"), "create one with `keel new system`")
+	mustCLI(t, repo, "new", "system", "API", "--summary", "Accepts requests.")
+	mustCLI(t, repo, "new", "system", "Worker", "--summary", "Executes jobs.", "--depends-on", "api|Supplies queued requests.")
+	mustCLI(t, repo, "new", "system", "Console", "--summary", "Displays jobs.", "--depends-on", "api|Supplies job details.")
+	assertRejected(run(), "systems requires at least one declared System slug")
+	assertRejected(run("--system", "api", "--system", "api"), `duplicate system "api"`)
+	assertRejected(run("--system", "missing"), `unknown system "missing"`)
+	res := run("--system", "api", "--system", "worker")
 	assertExitCode(t, res, 0)
+	id := extractID(t, res.Stdout, "REQ-")
+	retired := extractID(t, mustCLI(t, repo, "new", "req", "Credentials in old logs", "--summary", "Legacy rule.", "--system", "api", "--status", "deprecated"), "REQ-")
+	mustCLI(t, repo, "check")
+	for _, slug := range []string{"api", "worker", "console"} {
+		want := 1
+		if slug == "console" {
+			want = 0
+		}
+		for _, args := range [][]string{
+			{"context", "--system", slug},
+			{"list", "--type", "req", "--system", slug, "--status", "active"},
+			{"search", "credentials", "--type", "req", "--system", slug, "--status", "active"},
+		} {
+			out := mustCLI(t, repo, args...)
+			if strings.Count(out, id) != want || strings.Contains(out, retired) {
+				t.Fatalf("%v: want %d matches for %s and no deprecated rule:\n%s", args, want, id, out)
+			}
+		}
+	}
+	assertContains(t, mustCLI(t, repo, "context", "--system", "console"), "-> api: Supplies job details.")
+	assertContains(t, mustCLI(t, repo, "show", id), "Systems:      api, worker", "Exclude credentials from logs.")
+	for _, args := range [][]string{{"list", "--type", "req"}, {"search", "redact", "--type", "req"}} {
+		out := mustCLI(t, repo, append(args, "--system", "worker", "--tsv")...)
+		if strings.TrimSuffix(out, "\n") != id+"\treq\t\tactive\t\tapi,worker\tRedact credentials" {
+			t.Fatalf("unexpected TSV: %q", out)
+		}
+		var rows []map[string]any
+		assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, append(args, "--system", "worker", "--json")...)), &rows))
+		if len(rows) != 1 || rows[0]["id"] != id || rows[0]["meta"] != nil {
+			t.Fatalf("unexpected rows: %v", rows)
+		}
+		assertReqRecord(t, rows[0])
+	}
+	var doc map[string]any
+	assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, "show", id, "--json")), &doc))
+	assertReqRecord(t, doc)
+	persisted, err := os.ReadFile(filepath.Join(repo, ".keel/req", id+".yaml"))
+	assertNoError(t, err)
+	var canonical map[string]any
+	assertNoError(t, yaml.Unmarshal(persisted, &canonical))
+	assertReqRecord(t, canonical)
+}
 
-	// 2. Active req matching internal/**/*_test.go via scope glob
-	res = execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 15, 1, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0x22, 0x02}),
-	}, "new", "req", "Stdlib Tests",
-		"--level", "invariant",
-		"--verification", "review",
-		"--summary", "Use stdlib testing",
-		"--scope", "internal/**/*_test.go",
-	)
+func assertReqRecord(t *testing.T, doc map[string]any) {
+	t.Helper()
+	members, ok := doc["systems"].([]any)
+	if !ok || !slices.Equal(members, []any{"api", "worker"}) {
+		t.Fatalf("unexpected membership: %v", doc)
+	}
+	for _, field := range retiredReqFields {
+		if _, ok := doc[field]; ok {
+			t.Fatalf("retired field %q appeared in %v", field, doc)
+		}
+	}
+}
+
+func TestReqApplyEditAndRetiredInputs(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	mustCLI(t, repo, "new", "system", "API", "--summary", "Owns the API.")
+	template := mustCLI(t, repo, "new", "req", "--template", "--system", "api")
+	var doc map[string]any
+	assertNoError(t, yaml.Unmarshal([]byte(template), &doc))
+	for _, field := range retiredReqFields {
+		if _, ok := doc[field]; ok {
+			t.Fatalf("retired field %q appeared in template", field)
+		}
+	}
+	apply := func(body string) cliResult {
+		return execCLIWithInput(t, repo, strings.NewReader(body), "apply", "-f", "-")
+	}
+	res := apply(`type: req
+title: Authenticate requests
+systems: [api]
+summary: Authenticate every request.
+flow: [Read credentials, Validate credentials]
+must: [Accept only valid credentials]
+dont: [Log credential values]
+`)
 	assertExitCode(t, res, 0)
-
-	// 3. Deprecated req matching internal/index/index.go (must be excluded)
-	res = execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 15, 2, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0x33, 0x03}),
-	}, "new", "req", "Deprecated Index Rule",
-		"--status", "deprecated",
-		"--summary", "Old rule",
-		"--implemented-by", "internal/index/index.go|Old",
-	)
-	assertExitCode(t, res, 0)
-
-	runGit(t, repo, "add", ".")
-	runGit(t, repo, "commit", "-m", "initial commit")
-	baseSHA := runGit(t, repo, "rev-parse", "HEAD")
-
-	t.Run("no changes exits 0 with empty output", func(t *testing.T) {
-		res := execCLI(t, repo, "affected", "--json")
-		assertExitCode(t, res, 0)
-		var items []map[string]any
-		assertNoError(t, json.Unmarshal([]byte(res.Stdout), &items))
-		if len(items) != 0 {
-			t.Fatalf("expected 0 affected reqs, got %d: %s", len(items), res.Stdout)
+	id := extractID(t, res.Stdout, "REQ-")
+	editor := writeFakeEditor(t, t.TempDir(), "edit-req.sh", `sed -i.bak 's/Validate credentials/Verify credentials/' "$1"`)
+	assertExitCode(t, execCLIWithEnv(t, repo, append(os.Environ(), "EDITOR="+editor), "edit", id), 0)
+	mustCLI(t, repo, "update", id, "--summary", "Authenticate each request.")
+	assertContains(t, mustCLI(t, repo, "show", id), "Authenticate each request.", "2. Verify credentials", "Accept only valid credentials", "Log credential values")
+	path := filepath.Join(repo, ".keel/req", id+".yaml")
+	before, err := os.ReadFile(path)
+	assertNoError(t, err)
+	for _, field := range retiredReqFields {
+		bad := apply(string(before) + field + ": retired\n")
+		assertExitCode(t, bad, 1)
+		assertContains(t, bad.Stderr, "field "+field+" not found")
+	}
+	for _, tc := range []struct{ body, diagnostic string }{
+		{"systems: []", "at least one declared System"},
+		{"systems: [api, api]", `duplicate system "api"`},
+		{"systems: [absent]", `unknown system "absent"`},
+	} {
+		bad := apply(strings.Replace(string(before), "systems:\n  - api", tc.body, 1))
+		assertExitCode(t, bad, 1)
+		assertContains(t, bad.Stderr, tc.diagnostic)
+	}
+	help := mustCLI(t, repo, "new", "req", "--help")
+	for _, flag := range []string{"--level", "--verification", "--implemented-by", "--verified-by", "--scope", "--derived-from", "--source"} {
+		if strings.Contains(help, flag) {
+			t.Fatalf("retired help flag %s", flag)
 		}
-	})
+		bad := execCLI(t, repo, "new", "req", "Bad", flag, "old")
+		if bad.ExitCode == 0 {
+			t.Fatalf("accepted %s", flag)
+		}
+		assertContains(t, bad.Stderr, "unknown flag: "+flag)
+	}
+	for _, flag := range []string{"--scope", "--source", "--level"} {
+		if bad := execCLI(t, repo, "update", id, flag, "old"); bad.ExitCode == 0 {
+			t.Fatalf("accepted %s", flag)
+		}
+	}
+	bad := execCLI(t, repo, "update", id, "--system", "absent")
+	assertExitCode(t, bad, 1)
+	assertContains(t, bad.Stderr, `unknown system "absent"`)
+	bad = execCLI(t, repo, "context", "--review")
+	if bad.ExitCode == 0 {
+		t.Fatal("accepted retired --review")
+	}
+	assertContains(t, bad.Stderr, "unknown flag: --review")
+	after, err := os.ReadFile(path)
+	assertNoError(t, err)
+	if string(before) != string(after) {
+		t.Fatal("failed writes changed the rule")
+	}
+	mustCLI(t, repo, "check")
+	for _, tc := range []struct{ document, diagnostic string }{
+		{strings.Replace(string(before), "systems:\n  - api", "systems: [absent]", 1), `unknown system "absent"`},
+		{string(before) + "level: obsolete\n", "field level not found"},
+	} {
+		writeRepoFile(t, repo, ".keel/req/"+id+".yaml", tc.document)
+		bad = execCLI(t, repo, "check")
+		assertExitCode(t, bad, 1)
+		assertContains(t, bad.Stderr, tc.diagnostic)
+	}
+}
 
-	t.Run("staged and unstaged changes match implemented_by and scope glob, excluding deprecated", func(t *testing.T) {
-		// Unstaged change to internal/index/index.go
-		assertNoError(t, os.WriteFile(filepath.Join(repo, "internal", "index", "index.go"), []byte("package index\n// changed\n"), 0o644))
-		// Staged change to internal/cli/cli_test.go
-		assertNoError(t, os.WriteFile(filepath.Join(repo, "internal", "cli", "cli_test.go"), []byte("package cli_test\n// staged\n"), 0o644))
-		runGit(t, repo, "add", "internal/cli/cli_test.go")
-
-		tsvRes := execCLI(t, repo, "affected", "--tsv")
-		assertExitCode(t, tsvRes, 0)
-		if !strings.Contains(tsvRes.Stdout, "REQ-20260405-1101") {
-			t.Fatalf("expected 1101 in tsv:\n%s", tsvRes.Stdout)
+func TestReqPathAndDiffFollowSystemScope(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	mustCLI(t, repo, "new", "system", "API", "--summary", "Owns the API.")
+	id := extractID(t, mustCLI(t, repo, "new", "req", "Redact credentials", "--system", "api", "--summary", "Redact credentials from all logs."), "REQ-")
+	path := filepath.Join(repo, ".keel/req", id+".yaml")
+	before, err := os.ReadFile(path)
+	assertNoError(t, err)
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "planning")
+	writeRepoFile(t, repo, "old/handler.go", "package sample\n")
+	runGit(t, repo, "add", "old/handler.go")
+	if out := mustCLI(t, repo, "context", "--diff"); strings.Contains(out, id) {
+		t.Fatal(out)
+	}
+	mustCLI(t, repo, "update", "api", "--scope", "old")
+	assertContains(t, mustCLI(t, repo, "context", "--for", "old/handler.go"), id)
+	assertContains(t, mustCLI(t, repo, "context", "--diff"), id)
+	assertContains(t, mustCLI(t, repo, "affected", "--tsv"), id+"\treq\t\tactive\t\tapi\t")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "implement API")
+	writeRepoFile(t, repo, "new/handler.go", "package sample\n// moved\n")
+	assertNoError(t, os.Remove(filepath.Join(repo, "old/handler.go")))
+	mustCLI(t, repo, "update", "api", "--scope", "new")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "move API")
+	if out := mustCLI(t, repo, "context", "--for", "old/handler.go"); strings.Contains(out, id) {
+		t.Fatal(out)
+	}
+	assertContains(t, mustCLI(t, repo, "context", "--for", "new/handler.go"), id)
+	assertContains(t, mustCLI(t, repo, "context", "--base", "HEAD~1"), id)
+	var impacted []struct {
+		ID           string
+		MatchedFiles []string `json:"matched_files"`
+	}
+	assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, "affected", "--base", "HEAD~1", "--json")), &impacted))
+	var matched []string
+	for _, r := range impacted {
+		if r.ID == id {
+			matched = append(matched, r.MatchedFiles...)
 		}
-		if !strings.Contains(tsvRes.Stdout, "REQ-20260405-2202") {
-			t.Fatalf("expected 2202 in tsv:\n%s", tsvRes.Stdout)
-		}
-		if strings.Contains(tsvRes.Stdout, "REQ-20260405-3303") {
-			t.Fatalf("did not expect deprecated 3303 in tsv:\n%s", tsvRes.Stdout)
-		}
-
-		jsonRes := execCLI(t, repo, "affected", "--json")
-		assertExitCode(t, jsonRes, 0)
-		var items []struct {
-			ID           string   `json:"id"`
-			MatchedFiles []string `json:"matched_files"`
-		}
-		assertNoError(t, json.Unmarshal([]byte(jsonRes.Stdout), &items))
-		if len(items) != 2 {
-			t.Fatalf("expected 2 affected reqs, got %d:\n%s", len(items), jsonRes.Stdout)
-		}
-	})
-
-	t.Run("--base diffs against committed ref", func(t *testing.T) {
-		runGit(t, repo, "add", ".")
-		runGit(t, repo, "commit", "-m", "second commit")
-
-		// Working tree is now clean, so without --base there are 0 affected
-		cleanRes := execCLI(t, repo, "affected", "--tsv")
-		assertExitCode(t, cleanRes, 0)
-		if strings.TrimSpace(cleanRes.Stdout) != "" {
-			t.Fatalf("expected empty tsv on clean tree, got:\n%s", cleanRes.Stdout)
-		}
-
-		// With --base <baseSHA>, both reqs are affected
-		baseRes := execCLI(t, repo, "affected", "--base", baseSHA)
-		assertExitCode(t, baseRes, 0)
-		if !strings.Contains(baseRes.Stdout, "REQ-20260405-1101") || !strings.Contains(baseRes.Stdout, "REQ-20260405-2202") {
-			t.Fatalf("expected both active reqs with --base:\n%s", baseRes.Stdout)
-		}
-	})
+	}
+	if !slices.Equal(matched, []string{"new/handler.go"}) {
+		t.Fatalf("unexpected impact: %v", impacted)
+	}
+	after, err := os.ReadFile(path)
+	assertNoError(t, err)
+	if string(before) != string(after) {
+		t.Fatal("scope change rewrote the Requirement")
+	}
+	mustCLI(t, repo, "check")
 }

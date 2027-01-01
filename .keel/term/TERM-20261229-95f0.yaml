@@ -1,11 +1,11 @@
 id: TERM-20261229-95f0
 type: term
 name: System
-definition: An optional flat bounded context stored in the **Store**, anchored to repository files, directories, globs, or submodules, defining ownership and directed inter-system contracts.
+definition: A flat bounded context in the **Store** that defines ownership and directed contracts. It can name repository paths when they exist.
 avoid:
   - Module
   - package
   - component
   - sub-repo
 created_at: 2026-12-29T19:51:10Z
-updated_at: 2026-12-29T23:06:53Z
+updated_at: 2027-01-01T11:31:08Z

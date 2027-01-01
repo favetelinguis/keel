@@ -77,12 +77,6 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	extraADRIDs := make(map[string]bool)
 	var headingParts []string
 
-	var tree check.RepoTree
-	if len(systems) > 0 {
-		if tree, err = check.ScanRepoTree(st.RootDir()); err != nil {
-			return Packet{}, err
-		}
-	}
 	matched := make(map[string]bool) // slugs shown in the Systems section
 
 	useDiff := req.Diff || strings.TrimSpace(req.BaseRef) != ""
@@ -104,24 +98,26 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		}
 	}
 
-	if len(effectivePaths) > 0 {
-		var owners []string
+	if len(effectivePaths) > 0 && len(systems) > 0 {
+		tree, err := check.ScanRepoTree(st.RootDir())
+		if err != nil {
+			return Packet{}, err
+		}
 		for _, s := range systems {
 			if s.Status != model.SystemStatusActive {
 				continue
 			}
 			for _, p := range effectivePaths {
 				if tree.Owns(s.Scope, p) {
-					owners = append(owners, s.Slug)
 					matched[s.Slug] = true
 					break
 				}
 			}
 		}
-		ranked = appendRankedUnique(ranked, RankForPaths(allReqs, effectivePaths, owners...))
-		if len(req.ForPaths) > 0 {
-			headingParts = append(headingParts, "for "+strings.Join(req.ForPaths, ", "))
-		}
+		ranked = requirementsForSystems(allReqs, matched)
+	}
+	if len(req.ForPaths) > 0 {
+		headingParts = append(headingParts, "for "+strings.Join(req.ForPaths, ", "))
 	}
 
 	if req.IssueID != "" {
@@ -132,7 +128,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		for _, slug := range iss.Systems {
 			matched[slug] = true
 		}
-		issueReqs, issueADRs, err := gatherForIssue(idx, iss, allReqs, reqByID, allTerms, systems, tree)
+		issueReqs, issueADRs, err := gatherForIssue(idx, iss, allReqs, reqByID, allTerms)
 		if err != nil {
 			return Packet{}, err
 		}
@@ -145,46 +141,12 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 
 	if req.System != "" {
 		matched[req.System] = true
-		ranked = appendRankedUnique(ranked, rankForSystem(allReqs, req.System, systems, tree))
+		ranked = appendRankedUnique(ranked, requirementsForSystems(allReqs, map[string]bool{req.System: true}))
 		headingParts = append(headingParts, "system "+req.System)
 	}
 
-	if len(req.ForPaths) == 0 && !useDiff && req.IssueID == "" && req.System == "" && req.Review {
-		for _, r := range allReqs {
-			if r.Status != model.ReqStatusActive {
-				continue
-			}
-			ranked = append(ranked, RankedRequirement{
-				Requirement: r,
-				MatchReason: "review",
-				tier:        1,
-			})
-		}
-		sort.Slice(ranked, func(i, j int) bool {
-			return ranked[i].Requirement.ID < ranked[j].Requirement.ID
-		})
-		headingParts = append(headingParts, "review")
-	}
-
-	if req.Review {
-		ranked = FilterForReview(ranked)
-		if len(headingParts) > 0 && headingParts[len(headingParts)-1] != "review" {
-			headingParts = append(headingParts, "review")
-		}
-	}
-
-	// Collect 1-hop parent ADRs from req.derived_from[] + explicit ADR mentions.
-	adrIDSet := make(map[string]bool)
-	for id := range extraADRIDs {
-		adrIDSet[id] = true
-	}
-	for _, r := range ranked {
-		for _, adrID := range r.Requirement.DerivedFrom {
-			adrIDSet[adrID] = true
-		}
-	}
 	var adrSummaries []ADRSummary
-	for adrID := range adrIDSet {
+	for adrID := range extraADRIDs {
 		if a, ok := adrByID[adrID]; ok {
 			adrSummaries = append(adrSummaries, SummarizeADR(a))
 		}
@@ -290,39 +252,21 @@ func systemCorpus(systems []SystemSummary) string {
 	return b.String()
 }
 
-// rankForSystem ranks the System's own active Requirements (tier 1), then
-// unscoped ones whose scope[] intersects the files the System covers (tier 2).
-func rankForSystem(allReqs []model.Requirement, system string, systems []model.System, tree check.RepoTree) []RankedRequirement {
-	var covered []string
-	for _, s := range systems {
-		if s.Slug == system && s.Status == model.SystemStatusActive {
-			covered = tree.Covered(s.Scope)
-		}
-	}
-	intersects := func(scope []string) bool {
-		return slices.ContainsFunc(scope, func(g string) bool {
-			return slices.ContainsFunc(covered, func(f string) bool { return check.MatchGlob(g, f) })
-		})
-	}
-
+// requirementsForSystems matches each active rule once, by direct membership only.
+func requirementsForSystems(reqs []model.Requirement, systems map[string]bool) []RankedRequirement {
 	var out []RankedRequirement
-	for _, r := range allReqs {
+	for _, r := range reqs {
 		if r.Status != model.ReqStatusActive {
 			continue
 		}
-		switch {
-		case r.System == system:
-			out = append(out, RankedRequirement{Requirement: r, MatchReason: "system:" + system, tier: 1})
-		case r.System == "" && intersects(r.Scope):
-			out = append(out, RankedRequirement{Requirement: r, MatchReason: "cross-system:" + system, tier: 2})
+		for _, slug := range r.Systems {
+			if systems[slug] {
+				out = append(out, RankedRequirement{Requirement: r, MatchReason: "system:" + slug})
+				break
+			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].tier != out[j].tier {
-			return out[i].tier < out[j].tier
-		}
-		return out[i].Requirement.ID < out[j].Requirement.ID
-	})
+	sort.Slice(out, func(i, j int) bool { return out[i].Requirement.ID < out[j].Requirement.ID })
 	return out
 }
 
@@ -332,14 +276,12 @@ func gatherForIssue(
 	allReqs []model.Requirement,
 	reqByID map[string]model.Requirement,
 	allTerms []model.Term,
-	systems []model.System,
-	tree check.RepoTree,
 ) ([]RankedRequirement, []string, error) {
 	issueText := collectIssueText(iss)
 	var out []RankedRequirement
 	seen := make(map[string]bool)
 
-	addReq := func(r model.Requirement, reason string, tier int) {
+	addReq := func(r model.Requirement, reason string) {
 		if r.Status != model.ReqStatusActive || seen[r.ID] {
 			return
 		}
@@ -347,47 +289,24 @@ func gatherForIssue(
 		out = append(out, RankedRequirement{
 			Requirement: r,
 			MatchReason: reason,
-			tier:        tier,
 		})
 	}
 
 	// 1. Explicit REQ- IDs mentioned in issue text.
 	for _, id := range reqIDPattern.FindAllString(issueText, -1) {
 		if r, ok := reqByID[id]; ok {
-			addReq(r, "explicit:"+id, 1)
+			addReq(r, "explicit:"+id)
 		}
 	}
 
-	// 2. Explicit ADR- IDs mentioned in issue text -> include ADR + active reqs derived from it.
+	// 2. Membership of the Issue's Systems, independent of explicit ADR references.
 	explicitADRs := adrIDPattern.FindAllString(issueText, -1)
-	if len(explicitADRs) > 0 {
-		adrSet := make(map[string]bool, len(explicitADRs))
-		for _, id := range explicitADRs {
-			adrSet[id] = true
-		}
-		var derived []model.Requirement
-		for _, r := range allReqs {
-			if r.Status != model.ReqStatusActive {
-				continue
-			}
-			for _, d := range r.DerivedFrom {
-				if adrSet[d] {
-					derived = append(derived, r)
-					break
-				}
-			}
-		}
-		sort.Slice(derived, func(i, j int) bool { return derived[i].ID < derived[j].ID })
-		for _, r := range derived {
-			addReq(r, "adr-derived", 1)
-		}
-	}
-
-	// 3. Issue's declared Systems -> active requirements for each membership.
+	members := make(map[string]bool, len(iss.Systems))
 	for _, slug := range iss.Systems {
-		for _, r := range rankForSystem(allReqs, slug, systems, tree) {
-			addReq(r.Requirement, "issue-system:"+slug, 2)
-		}
+		members[slug] = true
+	}
+	for _, r := range requirementsForSystems(allReqs, members) {
+		addReq(r.Requirement, r.MatchReason)
 	}
 
 	// 4. Synonym-expanded FTS5 matches over issue text.
@@ -403,7 +322,7 @@ func gatherForIssue(
 		}
 		for _, res := range results {
 			if r, ok := reqByID[res.ID]; ok {
-				addReq(r, "fts", 3)
+				addReq(r, "fts")
 			}
 		}
 	}

@@ -1,36 +1,20 @@
 id: REQ-20261229-569c
 type: req
 title: Per-entity YAML Store and incremental SQLite FTS5 Index
+systems:
+  - store
+  - index
+  - model
 status: active
-level: behavior
-verification: automated
-derived_from:
-  - ADR-20261229-02d0
-  - ADR-20261229-42ff
-  - ADR-20261229-693c
-summary: Persist every **Issue**, **Term**, **ADR**, **Requirement**, and **System** as a canonical YAML file under .keel/<type>/ and maintain a gitignored SQLite FTS5 **Index** rebuilt incrementally on each CLI run.
+summary: Persist each **Issue**, **Term**, **ADR**, **Requirement**, and **System** as canonical YAML. Rebuild the disposable SQLite FTS5 **Index** incrementally from the **Store**.
 flow:
-  - CLI opens Store and checks .keel/index.db against YAML file mtimes and SHA-256 hashes
-  - Changed or new YAML files are parsed, validated, and upserted into SQLite and FTS5 tables
-  - Mutations write canonical YAML atomically to disk before updating the Index
+  - Detect new, changed, and deleted canonical files.
+  - Apply changes to the search Index transactionally.
 must:
-  - Keep .keel/index.db gitignored and safe to delete and rebuild losslessly at any time
-  - Compile with CGO_ENABLED=0 using pure-Go SQLite (modernc.org/sqlite)
+  - Save canonical record changes atomically.
+  - Rebuild a missing or obsolete Index automatically without modifying canonical records.
+  - Support simultaneous readers during cold initialization and incremental refresh.
 dont:
-  - Require manual sync commands or Git worktree hooks to keep Store and Index aligned
-scope:
-  - internal/store/**
-  - internal/index/**
-  - internal/model/**
-implemented_by:
-  - path: internal/store/store.go
-    how: Canonical per-entity YAML store read/write and atomic updates
-  - path: internal/index/index.go
-    how: Incremental SQLite FTS5 cache rebuilt from file mtimes and hashes
-verified_by:
-  - path: internal/cli/init_test.go
-    how: Store initialization and gitignore verification
-  - path: internal/cli/term_test.go
-    how: Term storage and FTS5 synonym search tests
+  - Require manual sync or Git hooks for an up-to-date search Index.
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2026-12-29T19:52:02Z
+updated_at: 2027-01-01T11:31:08Z

@@ -47,7 +47,10 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		sources      []string
 		accept       bool
 
-		// System flags
+		// Requirement flags
+		flow, must, dont []string
+
+		// System and Requirement flags
 		summary   string
 		scope     []string
 		dependsOn []string
@@ -55,7 +58,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "update <id|slug>",
-		Short: "Mutate an Issue or System, or update/accept a draft ADR",
+		Short: "Update an Issue, System, Requirement, or draft ADR",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -80,6 +83,13 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				return failErr(opts, 2, errors.New("--unclaim applies to issues only"))
 			}
 
+			if row.Type != string(model.TypeReq) {
+				for _, flag := range []string{"flow", "must", "dont"} {
+					if cmd.Flags().Changed(flag) {
+						return failErr(opts, 2, fmt.Errorf("--%s applies to Requirements only", flag))
+					}
+				}
+			}
 			now := opts.Clock().UTC().Truncate(time.Second)
 
 			switch row.Type {
@@ -261,6 +271,53 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
 				return nil
 
+			case string(model.TypeReq):
+				var unsupported []string
+				cmd.Flags().Visit(func(f *pflag.Flag) {
+					if !slices.Contains([]string{"title", "system", "status", "summary", "flow", "must", "dont"}, f.Name) {
+						unsupported = append(unsupported, "--"+f.Name)
+					}
+				})
+				if len(unsupported) > 0 {
+					return failErr(opts, 2, fmt.Errorf("flag(s) not applicable to a Requirement: %s", strings.Join(unsupported, ", ")))
+				}
+				req, err := st.LoadReq(row.ID)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				if cmd.Flags().Changed("title") {
+					req.Title = strings.TrimSpace(title)
+				}
+				if cmd.Flags().Changed("system") {
+					req.Systems = members
+				}
+				if cmd.Flags().Changed("status") {
+					req.Status = model.ReqStatus(strings.TrimSpace(status))
+				}
+				if cmd.Flags().Changed("summary") {
+					req.Summary = strings.TrimSpace(summary)
+				}
+				if cmd.Flags().Changed("flow") {
+					req.Flow = cleanStrings(flow)
+				}
+				if cmd.Flags().Changed("must") {
+					req.Must = cleanStrings(must)
+				}
+				if cmd.Flags().Changed("dont") {
+					req.Dont = cleanStrings(dont)
+				}
+				req.UpdatedAt = now
+				if err := req.Validate(systems); err != nil {
+					return failErr(opts, 1, err)
+				}
+				path, err := st.SaveReq(req)
+				if err != nil {
+					return failErr(opts, 1, err)
+				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Updated req %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					req.ID, req.Title, st.RelPath(path), req.ID)
+				return nil
+
 			case string(model.TypeSystem):
 				sys, err := st.LoadSystem(row.ID)
 				if err != nil {
@@ -307,13 +364,13 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				return nil
 
 			default:
-				return failErr(opts, 1, fmt.Errorf("update currently supports issues, ADRs, and Systems only (got %s %s)", row.Type, row.ID))
+				return failErr(opts, 1, fmt.Errorf("update does not support this record type (got %s %s)", row.Type, row.ID))
 			}
 		},
 	}
 
 	// Issue flags
-	cmd.Flags().StringVar(&status, "status", "", "set status (issue: open, in_progress, closed; system: active, deprecated)")
+	cmd.Flags().StringVar(&status, "status", "", "set status (issue: open, in_progress, closed; req/system: active, deprecated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "set triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&claim, "claim", false, "claim issue (sets status: in_progress and assignee; requires --actor)")
 	cmd.Flags().BoolVar(&unclaim, "unclaim", false, "release an open or in-progress issue (clears assignee and sets status: open)")
@@ -329,17 +386,22 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	cmd.Flags().StringVar(&causedBy, "caused-by", "", "set write-once caused_by issue ID")
 
 	// ADR flags
-	cmd.Flags().StringVar(&title, "title", "", "updated ADR or System title")
+	cmd.Flags().StringVar(&title, "title", "", "updated ADR, Requirement or System title")
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "updated ADR decision (<=1200 chars)")
-	cmd.Flags().StringArrayVar(&members, "system", nil, "replace declared System membership (repeatable for Issues); use --system '' to clear")
+	cmd.Flags().StringArrayVar(&members, "system", nil, "replace declared System membership (repeatable for Issues and Requirements); use --system '' to clear an Issue")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "replace considered options ('name:rationale', repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "replace consequences (repeatable)")
 	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "replace superseded ADR ID(s)")
 	cmd.Flags().StringArrayVar(&sources, "source", nil, "replace inline sources ('url' or 'url|note', repeatable)")
 	cmd.Flags().BoolVar(&accept, "accept", false, "validate, transition draft ADR to accepted, and embed SHA-256 seal")
 
-	// System flags
-	cmd.Flags().StringVar(&summary, "summary", "", "updated System summary (<=200 chars)")
+	// Requirement flags
+	cmd.Flags().StringArrayVar(&flow, "flow", nil, "replace Requirement flow (repeatable); pass an empty value to clear")
+	cmd.Flags().StringArrayVar(&must, "must", nil, "replace Requirement must rules (repeatable); pass an empty value to clear")
+	cmd.Flags().StringArrayVar(&dont, "dont", nil, "replace Requirement dont rules (repeatable); pass an empty value to clear")
+
+	// System and Requirement flags
+	cmd.Flags().StringVar(&summary, "summary", "", "updated summary (System <=200 chars; Requirement <=400 chars)")
 	cmd.Flags().StringArrayVar(&scope, "scope", nil, "replace System scope[] (repeatable); use --scope '' to clear")
 	cmd.Flags().StringArrayVar(&dependsOn, "depends-on", nil, "replace System depends_on[] ('slug|contract', repeatable)")
 	return cmd

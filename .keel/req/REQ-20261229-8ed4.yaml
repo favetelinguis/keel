@@ -1,23 +1,19 @@
 id: REQ-20261229-8ed4
 type: req
 title: Minimal direct Go dependencies with pure-Go SQLite
+systems:
+  - model
+  - cli
+  - index
+  - store
+  - install
+  - check
+  - contextpkt
+  - graph
 status: active
-level: invariant
-verification: review
-derived_from:
-  - ADR-20261229-42ff
-summary: Keep direct Go dependencies minimal (cobra, yaml.v3, modernc.org/sqlite) so keel builds as a single CGO_ENABLED=0 static binary.
+summary: Ship a standalone Go binary that builds with CGO_ENABLED=0, including SQLite search.
 must:
-  - Keep direct Go dependencies restricted to github.com/spf13/cobra, gopkg.in/yaml.v3, and modernc.org/sqlite unless a new **ADR** justifies another dependency
-  - Compile cleanly with CGO_ENABLED=0 across platforms
-dont:
-  - Introduce CGO dependencies or third-party assertion/utility frameworks into go.mod
-scope:
-  - go.mod
-  - cmd/**
-  - internal/**
-implemented_by:
-  - path: go.mod
-    how: Declares minimal direct Go dependencies
+  - Use pure-Go SQLite.
+  - Keep direct dependencies limited to Cobra and pflag for commands, yaml.v3 for records, and modernc.org/sqlite for search unless an **ADR** justifies a new dependency.
 created_at: 2026-12-29T20:17:23Z
-updated_at: 2026-12-29T20:17:23Z
+updated_at: 2027-01-01T11:31:08Z

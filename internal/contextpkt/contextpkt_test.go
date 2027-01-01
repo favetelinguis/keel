@@ -8,112 +8,31 @@ import (
 	"github.com/favetelinguis/keel/internal/model"
 )
 
-func TestRankForPathsSpecificity(t *testing.T) {
-	reqs := []model.Requirement{
-		{
-			ID:           "REQ-20260418-0004",
-			Title:        "System-level auth flow",
-			System:       "auth",
-			Status:       model.ReqStatusActive,
-			Level:        model.ReqLevelBehavior,
-			Verification: model.ReqVerificationAutomated,
-			Summary:      "Auth system overview.",
-			Scope:        []string{"docs/**"},
-		},
-		{
-			ID:           "REQ-20260418-0003",
-			Title:        "Broad glob standard",
-			System:       "auth",
-			Status:       model.ReqStatusActive,
-			Level:        model.ReqLevelInvariant,
-			Verification: model.ReqVerificationReview,
-			Summary:      "Applies to all internal go files.",
-			Scope:        []string{"internal/**/*.go"},
-		},
-		{
-			ID:           "REQ-20260418-0002",
-			Title:        "Narrow glob standard",
-			System:       "auth",
-			Status:       model.ReqStatusActive,
-			Level:        model.ReqLevelInvariant,
-			Verification: model.ReqVerificationReview,
-			Summary:      "Applies to auth package go files.",
-			Scope:        []string{"internal/auth/*.go"},
-		},
-		{
-			ID:           "REQ-20260418-0001",
-			Title:        "Exact path login invariant",
-			System:       "auth",
-			Status:       model.ReqStatusActive,
-			Level:        model.ReqLevelInvariant,
-			Verification: model.ReqVerificationAutomated,
-			Summary:      "Login must hash passwords.",
-			ImplementedBy: []model.CodeAnchor{
-				{Path: "internal/auth/login.go", How: "verifies password hash"},
-			},
-		},
-		{
-			ID:           "REQ-20260418-0005",
-			Title:        "Deprecated req should be ignored",
-			System:       "auth",
-			Status:       model.ReqStatusDeprecated,
-			Level:        model.ReqLevelInvariant,
-			Verification: model.ReqVerificationAutomated,
-			Summary:      "Old rule.",
-			ImplementedBy: []model.CodeAnchor{
-				{Path: "internal/auth/login.go", How: "old"},
-			},
-		},
-	}
-
-	ranked := contextpkt.RankForPaths(reqs, []string{"internal/auth/login.go"})
-	wantIDs := []string{
-		"REQ-20260418-0001", // exact implemented_by
-		"REQ-20260418-0002", // narrowest scope glob (internal/auth/*.go)
-		"REQ-20260418-0003", // broader scope glob (internal/**/*.go)
-		"REQ-20260418-0004", // matching system level: behavior
-	}
-	if len(ranked) != len(wantIDs) {
-		t.Fatalf("got %d ranked reqs, want %d: %+v", len(ranked), len(wantIDs), ranked)
-	}
-	for i, want := range wantIDs {
-		if ranked[i].Requirement.ID != want {
-			t.Errorf("ranked[%d].ID = %s, want %s", i, ranked[i].Requirement.ID, want)
-		}
-	}
-}
-
 func TestFormatPacketBudgetCompactionAndTruncation(t *testing.T) {
 	reqs := []contextpkt.RankedRequirement{
 		{
 			Requirement: model.Requirement{
-				ID:           "REQ-20260418-aaaa",
-				Title:        "Primary Exact Invariant",
-				Level:        model.ReqLevelInvariant,
-				Verification: model.ReqVerificationAutomated,
-				Summary:      "Primary invariant that must always be preserved in full when possible.",
-				Must:         []string{"Always validate input tokens before proceeding."},
+				ID:      "REQ-20260418-aaaa",
+				Title:   "Primary Exact Invariant",
+				Summary: "Primary invariant that must always be preserved in full when possible.",
+				Must:    []string{"Always validate input tokens before proceeding."},
 			},
-			MatchReason: "exact:internal/auth/login.go",
+			MatchReason: "explicit:REQ-20260418-0001",
 		},
 		{
 			Requirement: model.Requirement{
-				ID:           "REQ-20260418-bbbb",
-				Title:        "Secondary Glob Standard",
-				Level:        model.ReqLevelInvariant,
-				Verification: model.ReqVerificationReview,
-				Summary:      strings.Repeat("Secondary rule detail explaining review expectations. ", 6),
-				Must:         []string{"Keep error messages actionable and concise."},
+				ID:      "REQ-20260418-bbbb",
+				Title:   "Secondary Glob Standard",
+				Summary: strings.Repeat("Secondary rule detail explaining review expectations. ", 6),
+				Must:    []string{"Keep error messages actionable and concise."},
 			},
-			MatchReason: "scope:internal/auth/*.go",
+			MatchReason: "system:auth",
 		},
 		{
 			Requirement: model.Requirement{
-				ID:           "REQ-20260418-cccc",
-				Title:        "Tertiary System Flow",
-				Level:        model.ReqLevelBehavior,
-				Verification: model.ReqVerificationAutomated,
-				Summary:      strings.Repeat("Tertiary system flow description with many words. ", 6),
+				ID:      "REQ-20260418-cccc",
+				Title:   "Tertiary System Flow",
+				Summary: strings.Repeat("Tertiary system flow description with many words. ", 6),
 			},
 			MatchReason: "system:auth",
 		},
@@ -170,8 +89,7 @@ func TestRenderDoesNotLetADRsAndTermsStarveRequirements(t *testing.T) {
 	for _, id := range []string{"REQ-20260418-0001", "REQ-20260418-0002", "REQ-20260418-0003", "REQ-20260418-0004"} {
 		reqs = append(reqs, contextpkt.RankedRequirement{
 			Requirement: model.Requirement{
-				ID: id, Title: "Requirement " + id, Level: model.ReqLevelBehavior,
-				Verification: model.ReqVerificationAutomated, Summary: "Concise invariant summary.",
+				ID: id, Title: "Requirement " + id, Summary: "Concise invariant summary.",
 			},
 		})
 	}

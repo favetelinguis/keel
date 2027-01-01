@@ -312,9 +312,20 @@ func LoadReqFile(path string) (model.Requirement, error) {
 	if err != nil {
 		return model.Requirement{}, err
 	}
-	var r model.Requirement
-	if err := yaml.Unmarshal(data, &r); err != nil {
+	r, err := DecodeReqYAML(data)
+	if err != nil {
 		return model.Requirement{}, fmt.Errorf("parse req %s: %w", path, err)
+	}
+	return r, nil
+}
+
+// DecodeReqYAML rejects unknown fields, including retired authoring fields.
+func DecodeReqYAML(data []byte) (model.Requirement, error) {
+	var r model.Requirement
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&r); err != nil {
+		return model.Requirement{}, err
 	}
 	return r, nil
 }
