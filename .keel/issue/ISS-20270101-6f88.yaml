@@ -2,7 +2,7 @@ id: ISS-20270101-6f88
 type: issue
 kind: task
 title: Allow Systems to exist before implementation
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -18,12 +18,18 @@ description: |
   Closes stories 1 (planning) and 11 (diagnostics), AC 2. Contributes to AC 1 (empty repository) and 7 (topology).
 acceptance_criteria:
   - text: In a new temporary Git repo, CLI tests initialize Keel, create scope-free active Systems with a contract, and show both directions through map/System context as applicable. Check passes without creating placeholder files.
-    done: false
+    done: true
   - text: Table-driven CLI tests exercise omitted scope, valid tracked and untracked paths, directories, globs and submodules, and reject malformed, unmatched, .git and .keel scopes through new, update and apply. Errors name the path and remedy; failed writes leave prior YAML intact or no new record.
-    done: false
+    done: true
   - text: Tests remove a previously valid path, observe check fail and restore validity by correcting or clearing scope. Dangling contracts, self-edges, cycles and overlaps retain their configured checks, including during coordinated edits.
-    done: false
+    done: true
   - text: Record passing CLI tests and mise run check with current examples and installed steering in sync.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: 'Integration review: TestSystemPlanningWithoutScope, TestSystemScopeWrites, TestSystemScopeRecoveryAfterMove and TestSystemCheck verify planning, scope writes/diagnostics and recovery/topology; .gitmodules keeps existing uninitialized submodule semantics. mise run check and installer parity passed.'
+    created_at: 2027-01-01T11:13:28Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T11:13:28Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:04:56Z
+updated_at: 2027-01-01T11:13:28Z
