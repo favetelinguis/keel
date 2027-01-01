@@ -178,6 +178,56 @@ func TestKnowledgeDiffMembershipDeletionAndMixedImpact(t *testing.T) {
 	}
 }
 
+func TestStagedMoveAcrossKnowledgeBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, change string
+		intoStore    bool
+	}{
+		{name: "into Store", change: "added", intoStore: true},
+		{name: "out of Store", change: "deleted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := initGitRepo(t)
+			mustCLI(t, repo, "init")
+			writeRepoFile(t, repo, "worker/worker.go", "package worker\n")
+			system := addSystem(t, repo, "worker", "worker/**")
+			req := extractID(t, mustCLI(t, repo, "new", "req", "Retain completed jobs",
+				"--system", "worker", "--summary", "Keep completed jobs available."), "REQ-")
+			ownedPath, reqPath := "worker/rule.yaml", ".keel/req/"+req+".yaml"
+			from, to := reqPath, ownedPath
+			if tc.intoStore {
+				assertNoError(t, os.Rename(filepath.Join(repo, reqPath), filepath.Join(repo, ownedPath)))
+				from, to = ownedPath, reqPath
+			}
+			runGit(t, repo, "add", "-A")
+			runGit(t, repo, "commit", "-qm", "baseline")
+			runGit(t, repo, "mv", from, to)
+
+			for _, renames := range []string{"true", "false"} {
+				t.Run("renames="+renames, func(t *testing.T) {
+					runGit(t, repo, "config", "diff.renames", renames)
+					t.Run("affected", func(t *testing.T) {
+						for _, args := range [][]string{{"affected"}, {"affected", "--base", "HEAD"}} {
+							out := mustCLI(t, repo, args...)
+							assertContains(t, out, system, "direct", ownedPath, req, "knowledge: "+tc.change)
+						}
+					})
+					t.Run("context", func(t *testing.T) {
+						for _, args := range [][]string{{"context", "--diff"}, {"context", "--base", "HEAD"}} {
+							out := mustCLI(t, repo, args...)
+							knowledge := "deleted " + req + " [worker]: Retain completed jobs"
+							if tc.intoStore {
+								knowledge = req + ": Retain completed jobs (knowledge: added [worker])"
+							}
+							assertContains(t, out, "[implementation]", knowledge)
+						}
+					})
+				})
+			}
+		})
+	}
+}
+
 func TestStagedKnowledgeAdditionSurvivesUnstagedRemoval(t *testing.T) {
 	repo := initGitRepo(t)
 	mustCLI(t, repo, "init")

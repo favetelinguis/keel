@@ -67,12 +67,14 @@ func GitImpact(root, baseRef string) (paths []string, knowledge []KnowledgeChang
 		deltas[path] = blobDelta{before, after}
 	}
 	for _, comparison := range comparisons {
-		args := append([]string{"diff", "--raw", "--no-abbrev", "-z"}, comparison...)
+		// Classify both sides of a move independently, even when it crosses
+		// the Store boundary and Git is configured to detect renames.
+		args := append([]string{"diff", "--raw", "--no-abbrev", "--no-renames", "-z"}, comparison...)
 		out, err := runGit(root, append(args, "--")...)
 		if err != nil {
 			return nil, nil, err
 		}
-		// Each raw entry is a NUL-delimited header and one path (two for renames/copies).
+		// Each raw entry is a NUL-delimited header and one path.
 		fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
 		for len(fields) > 1 {
 			header, path := strings.Fields(fields[0]), fields[1]
@@ -86,15 +88,6 @@ func GitImpact(root, baseRef string) (paths []string, knowledge []KnowledgeChang
 				before = ""
 			case 'D':
 				after = ""
-			case 'R', 'C':
-				if len(fields) == 0 {
-					return nil, nil, fmt.Errorf("missing Git diff destination for %q", path)
-				}
-				if header[4][0] == 'R' {
-					add(path, before, "")
-				}
-				path, fields = fields[0], fields[1:]
-				before = ""
 			case 'U':
 				// Unmerged index entries have no single before/after record.
 				before, after = "", ""
