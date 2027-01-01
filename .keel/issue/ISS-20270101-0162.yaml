@@ -106,9 +106,9 @@ acceptance_criteria:
   - text: 'Automated: installation tests and a repeated go run ./cmd/keel install --force show embedded/installed parity, valid current command examples, preserved surrounding steering text and no dependency on --review or the removed authoring workflow.'
     done: true
   - text: 'Automated: run mise run check, go run ./cmd/keel check and go run ./cmd/keel affected on the converted Keel tree; record successful build, lint, race tests, Store validation and impact output using the new code.'
-    done: false
+    done: true
   - text: 'Editorial review: inspect the converted Store and record a short review confirming all retained Requirements are binding, ADRs are current and meet Matt’s three criteria, memberships are explicit, obsolete records are gone and existing Issue history is preserved.'
-    done: false
+    done: true
   - text: 'Editorial review: compare the embedded ADR guidance to the pinned upstream format and inspect README, steering and skills. Record confirmation of exact template wording, conversational confirmation, replacement/deletion, inline Terms, progressive System/Requirement maintenance and ordinary diff review without a new bookkeeping workflow.'
     done: true
 comments:
@@ -133,5 +133,8 @@ comments:
   - author: epic-coordinator
     body: Installer parity, pinned upstream ADR comparison and editorial workflow review verified in ISS-20270101-6df1.
     created_at: 2027-01-01T12:15:56Z
+  - author: epic-coordinator
+    body: Build, lint, race suite, rebuilt check/affected, cold bootstrap, Store editorial and Issue history audit verified in ISS-20270101-da2a.
+    created_at: 2027-01-01T12:23:02Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T12:15:56Z
+updated_at: 2027-01-01T12:23:02Z

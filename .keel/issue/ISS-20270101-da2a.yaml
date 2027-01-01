@@ -2,7 +2,7 @@ id: ISS-20270101-da2a
 type: issue
 kind: task
 title: Verify the complete self-hosted cutover
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -20,10 +20,16 @@ description: |
   Closes stories 16 (combined Store and Index integrity) and 18 (self-hosting), AC 13 (automated verification) and 14 (editorial audit). Verify the earlier slices’ evidence for all remaining parent criteria.
 acceptance_criteria:
   - text: 'Automated: record results of mise run check, go run ./cmd/keel check and go run ./cmd/keel affected on the converted tree. Build, lint, race tests and validation pass. Confirm clean bootstrap and working list, search and context in a disposable copy with no Index.'
-    done: false
+    done: true
   - text: 'Editorial: record a review of retained Requirements and ADRs against the binding-rule boundary and Matt’s three criteria. Verify explicit memberships, current decisions, no obsolete Seal Term, no legacy schema or bypass, and no placeholder paths.'
-    done: false
+    done: true
   - text: 'Editorial: compare pre-cutover Issue history and relationships to the converted Store, accounting for legitimate work since then. Record any corrections and verify coverage of all 18 parent stories and 15 criteria from the child evidence.'
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: 'Automated: integrated fcc52e3 passed static build, clean lint, 243 race-enabled tests, rebuilt check and affected. Concurrent list/search/context rebuilt a disposable cold Index without YAML changes. Editorial: 8 binding Requirements, 7 current qualifying ADRs, explicit memberships, real scopes, no Seal or legacy schema. All 15 Issue IDs, 10 parent edges, 15 blocking edges, 59 criteria texts and original comments survived; two memberships converted and lifecycle updates intentional. Child evidence covers all 18 stories and 15 criteria.'
+    created_at: 2027-01-01T12:23:02Z
+close_reason: Verified complete self-hosted cutover; epic final review remains separate.
+closed_at: 2027-01-01T12:23:02Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T12:15:57Z
+updated_at: 2027-01-01T12:23:02Z
