@@ -2,8 +2,9 @@ id: ISS-20270101-6f88
 type: issue
 kind: task
 title: Allow Systems to exist before implementation
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 description: |
   ## What to build
@@ -25,4 +26,4 @@ acceptance_criteria:
   - text: Record passing CLI tests and mise run check with current examples and installed steering in sync.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:04:56Z
