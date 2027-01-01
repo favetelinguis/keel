@@ -84,6 +84,20 @@ func TestCheckStructuralIntegrity(t *testing.T) {
 	})
 }
 
+func TestCheckRejectsRetiredPolicyField(t *testing.T) {
+	dir := initGitRepo(t)
+	assertExitCode(t, execCLI(t, dir, "init"), 0)
+
+	policyPath := filepath.Join(dir, ".keel", "policy.yaml")
+	assertNoError(t, os.WriteFile(policyPath, []byte("check:\n  superseded_adr_ref: error\n"), 0o644))
+	res := execCLI(t, dir, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, "policy.yaml", "superseded_adr_ref")
+
+	assertNoError(t, os.WriteFile(policyPath, []byte("check:\n  glossary_avoid: error\n"), 0o644))
+	assertExitCode(t, execCLI(t, dir, "check"), 0)
+}
+
 func TestCheckPolicyLints(t *testing.T) {
 	t.Run("glossary_avoid flags current ADRs and Issues, skips term.avoid and source code", func(t *testing.T) {
 		dir := initGitRepo(t)

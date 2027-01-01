@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -66,7 +67,9 @@ func (s *Store) LoadPolicy() (model.Policy, error) {
 		}
 		return pol, fmt.Errorf("read %s: %w", PolicyFileName, err)
 	}
-	if err := yaml.Unmarshal(data, &pol); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&pol); err != nil && !errors.Is(err, io.EOF) {
 		return pol, fmt.Errorf("parse %s: %w", PolicyFileName, err)
 	}
 	return pol, nil

@@ -2,7 +2,7 @@
 
 **Keel** is a Git-native, single-binary Go CLI (`CGO_ENABLED=0`) that unifies issue tracking, dependency-graph triage, and a typed, mechanically verified repository knowledge base.
 
-It stores every record as its own canonical YAML file under `.keel/`, maintains an ephemeral gitignored SQLite FTS5 **Index** (`.keel/index.db`) rebuilt incrementally on every CLI run, and ships with embedded engineering skills and `AGENTS.md` steering.
+It stores every record as its own canonical YAML file under `.keel/`, maintains a disposable, Git-ignored SQLite FTS5 **Index** (`.keel/index.db`) synchronized on demand, and ships with embedded engineering skills and `AGENTS.md` steering.
 
 ---
 
