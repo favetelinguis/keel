@@ -54,8 +54,8 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		for _, s := range systems {
 			slugs = append(slugs, s.Slug)
 		}
-		if err := model.ValidateSystem(req.System, slugs); err != nil {
-			return Packet{}, err
+		if !slices.Contains(slugs, req.System) {
+			return Packet{}, fmt.Errorf("unknown system %q (declared systems: %s)", req.System, strings.Join(slugs, ", "))
 		}
 	}
 
@@ -68,13 +68,8 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	for _, r := range allReqs {
 		reqByID[r.ID] = r
 	}
-	adrByID := make(map[string]model.ADR, len(allADRs))
-	for _, a := range allADRs {
-		adrByID[a.ID] = a
-	}
-
 	var ranked []RankedRequirement
-	extraADRIDs := make(map[string]bool)
+	explicitADRIDs := make(map[string]bool)
 	var headingParts []string
 
 	matched := make(map[string]bool) // slugs shown in the Systems section
@@ -134,7 +129,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		}
 		ranked = appendRankedUnique(ranked, issueReqs)
 		for _, id := range issueADRs {
-			extraADRIDs[id] = true
+			explicitADRIDs[id] = true
 		}
 		headingParts = append(headingParts, "issue "+req.IssueID)
 	}
@@ -146,8 +141,8 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	}
 
 	var adrSummaries []ADRSummary
-	for adrID := range extraADRIDs {
-		if a, ok := adrByID[adrID]; ok {
+	for _, a := range allADRs {
+		if explicitADRIDs[a.ID] || slices.ContainsFunc(a.Systems, func(slug string) bool { return matched[slug] }) {
 			adrSummaries = append(adrSummaries, SummarizeADR(a))
 		}
 	}
@@ -309,7 +304,7 @@ func gatherForIssue(
 		addReq(r.Requirement, r.MatchReason)
 	}
 
-	// 4. Synonym-expanded FTS5 matches over issue text.
+	// 3. Synonym-expanded FTS5 matches over issue text.
 	tokens := extractExpandedTokens(issueText, allTerms)
 	if len(tokens) > 0 {
 		results, err := idx.SearchAny(tokens, index.ListFilter{

@@ -1,18 +1,13 @@
 id: ADR-20261229-c63f
 type: adr
-title: Priority-free issue workflow driven by triage states and blocking DAG
-status: accepted
-decision: Omit numeric priorities (P0..P4) completely; model issue readiness via a first-class mutually exclusive triage enum (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix, or omitted for discovery labels) and sequence actionable work strictly by blocking DAG, frontier eligibility, and oldest-first creation time.
+title: Sequence work without numeric rankings
+systems:
+  - graph
+  - cli
+  - model
+decision: Use a blocking DAG and a mutually exclusive **Triage State** to express what work can proceed and who can act. Select the **Frontier** oldest-first rather than making maintainers continuously recalibrate a second numerical ordering.
 options:
-  - name: Numeric priorities P0..P4 + free-form triage labels (beads_rust pattern)
-    rationale: Priorities go stale or cluster at P1/P2, add noise to small-model decisions, and free-form labels allow conflicting states (e.g., both needs-triage and ready-for-agent).
-  - name: Hardcode skill-specific kinds (goal, map, wayfinder
-    rationale: '*) as core issue types:Couples keel tightly to one skill pack instead of keeping workflow tags extensible via labels[] and policy config.'
-consequences:
-  - Conflicting triage states are mechanically impossible, and policy prevents discovery items (goal:brief, wayfinder:*) from carrying triage states.
-  - keel ready and keel triage stay deterministic and fast without heuristic PageRank/HITS scoring, annotating frontier items with unblock counts and critical-path depth.
-  - Matches the exact workflow semantics of Matt Pocock's engineering skills without forcing numeric priority guesswork.
-accepted_at: 2026-12-29T19:51:33Z
-seal: sha256:846242698b1f77d3887cbb151d2c04dfe31e1b2091322c94dd709c0a20460547
+  - name: Numeric priorities alongside readiness
+    rationale: A separate ranking can go stale without changing which work is genuinely actionable.
 created_at: 2026-12-29T19:51:33Z
-updated_at: 2026-12-29T19:51:33Z
+updated_at: 2027-01-01T11:43:56Z

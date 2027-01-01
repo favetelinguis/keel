@@ -1,10 +1,5 @@
 package model
 
-// Config holds repository-level keel configuration stored in .keel/config.yaml.
-type Config struct {
-	DefaultBranch string `yaml:"default_branch"`
-}
-
 // CheckPolicy configures severity levels ("error", "warn", "off") for anti-drift lints.
 type CheckPolicy struct {
 	GlossaryAvoid      string `yaml:"glossary_avoid"`
@@ -26,13 +21,6 @@ type Policy struct {
 	Check           CheckPolicy `yaml:"check"`
 	ClosePolicy     ClosePolicy `yaml:"close_policy"`
 	NonTriageLabels []string    `yaml:"non_triage_labels"`
-}
-
-// DefaultConfig returns the default repository configuration.
-func DefaultConfig() Config {
-	return Config{
-		DefaultBranch: "main",
-	}
 }
 
 // DefaultPolicy returns the default repository policy.

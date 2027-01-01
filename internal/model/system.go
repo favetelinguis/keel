@@ -160,20 +160,9 @@ func (members SystemMembership) Validate(declared []string, required bool) error
 		if len(declared) == 0 {
 			return fmt.Errorf("systems[%d]: unknown system %q; create one with `keel new system`", i, slug)
 		}
-		if err := ValidateSystem(slug, declared); err != nil {
-			return fmt.Errorf("systems[%d]: %w", i, err)
+		if !slices.Contains(declared, slug) {
+			return fmt.Errorf("systems[%d]: unknown system %q (declared systems: %s)", i, slug, strings.Join(declared, ", "))
 		}
-	}
-	return nil
-}
-
-// ValidateSystem checks that system names a declared System slug once any System exists.
-func ValidateSystem(system string, declared []string) error {
-	if system == "" || len(declared) == 0 {
-		return nil
-	}
-	if !slices.Contains(declared, system) {
-		return fmt.Errorf("unknown system %q (declared systems: %s)", system, strings.Join(declared, ", "))
 	}
 	return nil
 }

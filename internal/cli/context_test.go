@@ -58,8 +58,7 @@ definition: Immutable double-entry accounting record in billing.
 	// Billing ADR for explicit ADR mention in --issue.
 	adrBillingYAML := `type: adr
 title: Idempotent invoice generation
-status: draft
-system: billing
+systems: [billing]
 decision: Require caller-supplied idempotency keys on all invoice creation calls.
 `
 	res = execCLIWithInput(t, repo, strings.NewReader(adrBillingYAML), "apply", "-f", "-")

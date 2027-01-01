@@ -13,8 +13,8 @@ flow:
   - Triage partitions Issues into attention buckets and computes unblock counts and critical-path depth
 must:
   - Enforce mutually exclusive Triage State values and reject conflicting states
-  - Prevent closing an Issue while open blockers or unchecked acceptance criteria remain unless overridden
+  - Enforce the configured closure gates for open child Issues and unchecked acceptance criteria.
 dont:
   - Introduce numeric priorities (P0..P4) or heuristic ranking scores
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2027-01-01T11:31:08Z
+updated_at: 2027-01-01T11:45:32Z

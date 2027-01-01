@@ -1,0 +1,20 @@
+id: ADR-20270101-e48b
+type: adr
+title: Use Systems as the shared map for context
+systems:
+  - model
+  - store
+  - check
+  - cli
+  - contextpkt
+  - index
+decision: Represent each **System** as a peer record naming responsibilities and directed contracts before files exist. A **Requirement** or **ADR** applies directly to its declared Systems, so path navigation follows System scope as code moves without requiring a second map of anchors or links between rules and decisions.
+options:
+  - name: A central System catalog
+    rationale: Concentrated independent ownership changes in one file and could not express reviewable contracts as records.
+  - name: Disk-anchored ownership and cross-record traceability
+    rationale: Forced placeholder paths during planning and required maintaining parallel relationships as the design changed.
+  - name: Infer contracts from imports
+    rationale: Misses planned, language-neutral, and runtime boundaries.
+created_at: 2027-01-01T11:43:49Z
+updated_at: 2027-01-01T11:45:32Z

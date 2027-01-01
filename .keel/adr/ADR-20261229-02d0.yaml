@@ -1,20 +1,16 @@
 id: ADR-20261229-02d0
 type: adr
-title: Per-entity canonical YAML store with ephemeral SQLite FTS5 index
-status: accepted
-decision: Store each record as its own canonical YAML file under .keel/<type>/, and treat .keel/index.db as a gitignored local SQLite FTS5 cache rebuilt incrementally from file mtimes and hashes on every CLI run.
+title: Keep canonical YAML separate from the search cache
+systems:
+  - store
+  - index
+decision: Persist each record as its own YAML file so parallel worktrees can merge independent changes in Git. Keep a disposable SQLite FTS5 **Index** for full-text search without making the cache canonical.
 options:
-  - name: Single JSONL file + manual sync (beads_rust pattern)
-    rationale: Causes merge conflicts across parallel wt worktrees, unreadable multiline diffs, and requires pre-start/post-merge sync hooks to keep SQLite and JSONL aligned.
-  - name: Pure YAML scanning without an index
-    rationale: Avoids SQLite, but degrades full-text search, synonym matching, and graph traversal as repositories grow.
-  - name: Tracked SQLite binary
-    rationale: Unmergeable in Git and opaque in diffs.
-consequences:
-  - Zero sync commands and zero worktree hooks are required; every worktree transparently maintains its own local index.
-  - Every record change produces a clean, reviewable multiline Git diff with near-zero merge conflicts across parallel branches.
-  - The YAML files are the sole source of truth; deleting .keel/index.db is always safe and lossless.
-accepted_at: 2026-12-29T19:51:33Z
-seal: sha256:71786835ddcbc4dccee414671fdce6c43fa7bffb3a5db9b4d04b9ab37c1b9499
+  - name: Tracked SQLite
+    rationale: Binary diffs obscure record changes and cannot merge them.
+  - name: Single JSONL file
+    rationale: Parallel worktrees edit the same file and multiline prose is hard to review.
+  - name: Scan YAML for each search
+    rationale: Full-text ranking and synonym matching need an efficient search projection.
 created_at: 2026-12-29T19:51:33Z
-updated_at: 2026-12-29T19:51:33Z
+updated_at: 2027-01-01T11:43:56Z

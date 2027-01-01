@@ -15,14 +15,8 @@ func TestInitCreatesStoreAndPrintsRouterSnippet(t *testing.T) {
 	res := execCLI(t, dir, "init")
 	assertExitCode(t, res, 0)
 
-	// Verify .keel/config.yaml exists and is valid YAML with default_branch.
-	cfgPath := filepath.Join(dir, ".keel", "config.yaml")
-	cfgBytes, err := os.ReadFile(cfgPath)
-	assertNoError(t, err)
-	var cfg map[string]any
-	assertNoError(t, yaml.Unmarshal(cfgBytes, &cfg))
-	if cfg["default_branch"] == nil || cfg["default_branch"] == "" {
-		t.Fatalf("config.yaml missing default_branch: %s", cfgBytes)
+	if _, err := os.Stat(filepath.Join(dir, ".keel", "config.yaml")); !os.IsNotExist(err) {
+		t.Fatalf("obsolete config.yaml should not be created: %v", err)
 	}
 
 	// Verify .keel/policy.yaml exists and is valid YAML.
@@ -76,12 +70,9 @@ func TestInitFailsSafelyWhenAlreadyInitialized(t *testing.T) {
 	res := execCLI(t, dir, "init")
 	assertExitCode(t, res, 0)
 
-	// Customize config.yaml and policy.yaml to ensure they are not overwritten.
-	cfgPath := filepath.Join(dir, ".keel", "config.yaml")
+	// Customize policy.yaml to ensure it is not overwritten.
 	polPath := filepath.Join(dir, ".keel", "policy.yaml")
-	customCfg := "default_branch: trunk\n"
 	customPol := "non_triage_labels:\n  - custom:*\n"
-	assertNoError(t, os.WriteFile(cfgPath, []byte(customCfg), 0o644))
 	assertNoError(t, os.WriteFile(polPath, []byte(customPol), 0o644))
 
 	// Second init without --force must fail safely.
@@ -89,12 +80,6 @@ func TestInitFailsSafelyWhenAlreadyInitialized(t *testing.T) {
 	assertExitCode(t, res2, 1)
 	if !strings.Contains(res2.Stderr, ".keel") {
 		t.Fatalf("expected stderr to mention .keel already exists, got:\n%s", res2.Stderr)
-	}
-
-	gotCfg, err := os.ReadFile(cfgPath)
-	assertNoError(t, err)
-	if string(gotCfg) != customCfg {
-		t.Fatalf("config.yaml was overwritten:\ngot:\n%s\nwant:\n%s", string(gotCfg), customCfg)
 	}
 
 	gotPol, err := os.ReadFile(polPath)
@@ -110,15 +95,15 @@ func TestInitForceReinitializesStore(t *testing.T) {
 	res := execCLI(t, dir, "init")
 	assertExitCode(t, res, 0)
 
-	cfgPath := filepath.Join(dir, ".keel", "config.yaml")
-	assertNoError(t, os.WriteFile(cfgPath, []byte("default_branch: trunk\n"), 0o644))
+	polPath := filepath.Join(dir, ".keel", "policy.yaml")
+	assertNoError(t, os.WriteFile(polPath, []byte("check: {}\n"), 0o644))
 
 	res2 := execCLI(t, dir, "init", "--force")
 	assertExitCode(t, res2, 0)
 
-	gotCfg, err := os.ReadFile(cfgPath)
+	gotPol, err := os.ReadFile(polPath)
 	assertNoError(t, err)
-	if !strings.Contains(string(gotCfg), "default_branch: main") {
-		t.Fatalf("expected --force to restore default config, got:\n%s", string(gotCfg))
+	if !strings.Contains(string(gotPol), "glossary_avoid: error") {
+		t.Fatalf("expected --force to restore default policy, got:\n%s", string(gotPol))
 	}
 }

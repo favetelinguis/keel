@@ -19,15 +19,6 @@ import (
 // ErrNotInitialized is returned when .keel/ does not exist in the repository.
 var ErrNotInitialized = errors.New(".keel store not initialized (run `keel init`)")
 
-// AcceptedADRImmutableError is returned when a caller attempts to overwrite an accepted ADR.
-type AcceptedADRImmutableError struct {
-	ID string
-}
-
-func (e *AcceptedADRImmutableError) Error() string {
-	return fmt.Sprintf("cannot modify accepted ADR %s (immutable once sealed); create a new ADR with `supersedes: [%s]` instead", e.ID, e.ID)
-}
-
 // Store manages canonical YAML persistence under .keel/.
 type Store struct {
 	rootDir string
@@ -63,25 +54,6 @@ func (s *Store) Dir() string {
 // IndexPath returns the path to the local ephemeral SQLite Index (.keel/index.db).
 func (s *Store) IndexPath() string {
 	return filepath.Join(s.dir, "index.db")
-}
-
-// LoadConfig reads .keel/config.yaml, applying defaults for omitted fields.
-func (s *Store) LoadConfig() (model.Config, error) {
-	cfg := model.DefaultConfig()
-	data, err := os.ReadFile(filepath.Join(s.dir, ConfigFileName))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return cfg, nil
-		}
-		return cfg, fmt.Errorf("read %s: %w", ConfigFileName, err)
-	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return cfg, fmt.Errorf("parse %s: %w", ConfigFileName, err)
-	}
-	if cfg.DefaultBranch == "" {
-		cfg.DefaultBranch = "main"
-	}
-	return cfg, nil
 }
 
 // LoadPolicy reads .keel/policy.yaml, applying defaults for omitted fields.
@@ -240,13 +212,9 @@ func (s *Store) ADRPath(id string) string {
 	return filepath.Join(s.dir, string(model.TypeADR), id+".yaml")
 }
 
-// SaveADR atomically writes an ADR as canonical YAML under .keel/adr/<id>.yaml,
-// refusing any write to an already-accepted ADR.
+// SaveADR atomically writes an ADR as canonical YAML under .keel/adr/<id>.yaml.
 func (s *Store) SaveADR(a model.ADR) (string, error) {
 	path := s.ADRPath(a.ID)
-	if existing, err := LoadADRFile(path); err == nil && existing.Status == model.ADRStatusAccepted {
-		return "", &AcceptedADRImmutableError{ID: a.ID}
-	}
 	adrDir := filepath.Join(s.dir, string(model.TypeADR))
 	if err := os.MkdirAll(adrDir, 0o755); err != nil {
 		return "", fmt.Errorf("create %s: %w", adrDir, err)
@@ -272,9 +240,20 @@ func LoadADRFile(path string) (model.ADR, error) {
 	if err != nil {
 		return model.ADR{}, err
 	}
-	var a model.ADR
-	if err := yaml.Unmarshal(data, &a); err != nil {
+	a, err := DecodeADRYAML(data)
+	if err != nil {
 		return model.ADR{}, fmt.Errorf("parse adr %s: %w", path, err)
+	}
+	return a, nil
+}
+
+// DecodeADRYAML rejects unknown fields, including retired lifecycle metadata.
+func DecodeADRYAML(data []byte) (model.ADR, error) {
+	var a model.ADR
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&a); err != nil {
+		return model.ADR{}, err
 	}
 	return a, nil
 }

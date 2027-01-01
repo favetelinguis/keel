@@ -1,391 +1,210 @@
 package cli_test
 
 import (
-	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"gopkg.in/yaml.v3"
-
-	"github.com/favetelinguis/keel/internal/cli"
 )
 
-func TestNewADRTemplate(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
+var retiredADRFields = []string{"system", "status", "accepted_at", "seal", "supersedes", "superseded_by", "effective_status", "sources"}
 
-	res := execCLI(t, repo, "new", "adr", "--template")
+func TestADRBeforeImplementation(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	create := func(extra ...string) cliResult {
+		return execCLI(t, repo, append([]string{"new", "adr", "Dispatch through a queue", "--decision", "Dispatch asynchronously so requests can finish before jobs execute."}, extra...)...)
+	}
+	reject := func(res cliResult, want string) {
+		t.Helper()
+		if res.ExitCode == 0 {
+			t.Fatal("invalid ADR was accepted")
+		}
+		assertContains(t, res.Stderr, want)
+		files, err := filepath.Glob(filepath.Join(repo, ".keel/adr/*.yaml"))
+		assertNoError(t, err)
+		if len(files) != 0 {
+			t.Fatalf("unexpected ADR writes: %v", files)
+		}
+	}
+	reject(create(), "create one with `keel new system`")
+	reject(create("--system", "api"), "create one with `keel new system`")
+	mustCLI(t, repo, "new", "system", "API", "--summary", "Accepts requests.")
+	mustCLI(t, repo, "new", "system", "Worker", "--summary", "Executes jobs.", "--depends-on", "api|Supplies queued requests.")
+	mustCLI(t, repo, "new", "system", "Console", "--summary", "Displays jobs.", "--depends-on", "api|Supplies job details.")
+	reject(create(), "systems requires at least one declared System slug")
+	reject(create("--system", "api", "--system", "api"), `duplicate system "api"`)
+	reject(create("--system", "unknown"), `unknown system "unknown"`)
+	res := create("--system", "api")
 	assertExitCode(t, res, 0)
-	if res.Stderr != "" {
-		t.Fatalf("expected empty stderr, got: %s", res.Stderr)
+	id := extractID(t, res.Stdout, "ADR-")
+	read := func(want ...any) {
+		t.Helper()
+		var doc map[string]any
+		assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, "show", id, "--json")), &doc))
+		assertADRRecord(t, doc, want...)
+		persisted, err := os.ReadFile(filepath.Join(repo, ".keel/adr", id+".yaml"))
+		assertNoError(t, err)
+		doc = nil
+		assertNoError(t, yaml.Unmarshal(persisted, &doc))
+		assertADRRecord(t, doc, want...)
+		if len(want) == 1 && (doc["options"] != nil || doc["consequences"] != nil) {
+			t.Fatalf("minimal ADR contains optional sections: %v", doc)
+		}
 	}
+	read("api")
+	mustCLI(t, repo, "update", id, "--system", "api", "--system", "worker", "--option", "Synchronous calls:Increase request latency.", "--consequence", "Jobs can finish out of order.")
+	read("api", "worker")
+	mustCLI(t, repo, "check")
+	assertContains(t, mustCLI(t, repo, "show", id), "api, worker", "Dispatch asynchronously", "Considered Options", "Increase request latency.", "Jobs can finish out of order.")
+	assertContains(t, mustCLI(t, repo, "context", "--map"), "-> api: Supplies queued requests.")
+	for _, slug := range []string{"api", "worker", "console"} {
+		want := 1
+		if slug == "console" {
+			want = 0
+		}
+		for _, args := range [][]string{{"context", "--system", slug}, {"list", "--type", "adr", "--system", slug}, {"search", "dispatch", "--type", "adr", "--system", slug}} {
+			out := mustCLI(t, repo, args...)
+			if strings.Count(out, id) != want {
+				t.Fatalf("%v: want %d matches for %s:\n%s", args, want, id, out)
+			}
+		}
+	}
+	req := extractID(t, mustCLI(t, repo, "new", "req", "Retain completed jobs", "--system", "api", "--system", "worker", "--summary", "Keep completed jobs available for inspection."), "REQ-")
+	mustCLI(t, repo, "check")
+	assertContains(t, mustCLI(t, repo, "context", "--system", "worker"), req, id, "-> api: Supplies queued requests.")
+	issueRes := execCLIWithInput(t, repo, strings.NewReader("type: issue\nkind: task\ntitle: Check jobs\nsystems: [api, worker]\ndescription: Consider "+id+".\n"), "apply", "-f", "-")
+	assertExitCode(t, issueRes, 0)
+	issue := extractID(t, issueRes.Stdout, "ISS-")
+	if out := mustCLI(t, repo, "context", "--issue", issue); strings.Count(out, id) != 1 || strings.Count(out, req) != 1 {
+		t.Fatalf("shared records should appear once despite multiple matches:\n%s", out)
+	}
+	for _, args := range [][]string{{"list", "--type", "adr"}, {"search", "latency", "--type", "adr"}} {
+		var rows []map[string]any
+		assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, append(args, "--system", "worker", "--json")...)), &rows))
+		if len(rows) != 1 || rows[0]["id"] != id || rows[0]["meta"] != nil {
+			t.Fatalf("unexpected rows: %v", rows)
+		}
+		assertADRRecord(t, rows[0], "api", "worker")
+		if out := strings.TrimSpace(mustCLI(t, repo, append(args, "--tsv")...)); out != id+"\tadr\t\t\t\tapi,worker\tDispatch through a queue" {
+			t.Fatalf("unexpected TSV: %q", out)
+		}
+	}
+}
 
+func TestADRReplacementLeavesHistoryInGit(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	writeRepoFile(t, repo, "dispatch.go", "package dispatch\n")
+	addSystem(t, repo, "dispatcher", "dispatch.go")
+	old := extractID(t, mustCLI(t, repo, "new", "adr", "Dispatch synchronously", "--system", "dispatcher", "--decision", "Use direct calls for the prototype."), "ADR-")
+	path := ".keel/adr/" + old + ".yaml"
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-m", "Record the prototype decision")
+	base := runGit(t, repo, "rev-parse", "HEAD")
+	assertContains(t, mustCLI(t, repo, "search", "prototype", "--type", "adr"), old)
+	current := extractID(t, mustCLI(t, repo, "new", "adr", "Dispatch from a queue", "--system", "dispatcher", "--decision", "Use a durable queue so jobs survive restarts.", "--option", "Direct calls:Dropped because a restart could lose jobs."), "ADR-")
+	runGit(t, repo, "rm", path)
+	mustCLI(t, repo, "check")
+	assertContains(t, runGit(t, repo, "show", base+":"+path), "Use direct calls for the prototype.")
+	writeRepoFile(t, repo, "dispatch.go", "package dispatch\n// Queued dispatch.\n")
+	runGit(t, repo, "add", "dispatch.go")
+	verify := func() {
+		t.Helper()
+		for _, args := range [][]string{{"search", "dispatch", "--type", "adr"}, {"context", "--system", "dispatcher"}, {"context", "--diff"}, {"context", "--base", base}} {
+			out := mustCLI(t, repo, args...)
+			if strings.Count(out, current) != 1 || strings.Contains(out, old) || strings.Contains(out, "Use direct calls for the prototype.") {
+				t.Fatalf("%v: want only the current decision:\n%s", args, out)
+			}
+		}
+	}
+	verify()
+	assertNoError(t, os.Remove(filepath.Join(repo, ".keel/index.db")))
+	verify()
+}
+
+func TestADRRetiredLifecycleInputs(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	declareSystems(t, repo, "dispatch")
+	starter := mustCLI(t, repo, "new", "adr", "--system", "dispatch", "--template")
 	var doc map[string]any
-	if err := yaml.Unmarshal([]byte(res.Stdout), &doc); err != nil {
-		t.Fatalf("template output is not valid YAML: %v\n%s", err, res.Stdout)
-	}
-	if doc["type"] != "adr" {
-		t.Fatalf("expected type=adr, got %v", doc["type"])
-	}
-	if doc["status"] != "draft" {
-		t.Fatalf("expected status=draft, got %v", doc["status"])
-	}
-
-	adrDir := filepath.Join(repo, ".keel", "adr")
-	if _, err := os.Stat(adrDir); err == nil {
-		entries, _ := os.ReadDir(adrDir)
-		if len(entries) > 0 {
-			t.Fatalf("expected no files in .keel/adr/, found %d", len(entries))
-		}
-	}
-}
-
-func TestNewADRCreateAndApply(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	declareSystems(t, repo, "core", "cli")
-
-	t.Run("new adr creates draft canonical YAML with creation-time ID", func(t *testing.T) {
-		res := execCLICustom(t, cli.Options{
-			WorkDir: repo,
-			Clock:   func() time.Time { return time.Date(2026, 4, 5, 14, 30, 0, 0, time.UTC) },
-			Rand:    bytes.NewReader([]byte{0xab, 0xcd}),
-		}, "new", "adr", "Use Pure-Go SQLite",
-			"--decision", "Use modernc.org/sqlite so builds stay CGO_ENABLED=0.",
-			"--system", "core",
-			"--option", "mattn/go-sqlite3:Requires CGO and C compiler",
-			"--consequence", "Single static binary across platforms",
-			"--source", "https://pkg.go.dev/modernc.org/sqlite|Pure Go SQLite driver",
-		)
-		assertExitCode(t, res, 0)
-		if res.Stderr != "" {
-			t.Fatalf("expected empty stderr, got: %s", res.Stderr)
-		}
-		if !strings.Contains(res.Stdout, "ADR-20260405-abcd") {
-			t.Fatalf("expected ID ADR-20260405-abcd in stdout:\n%s", res.Stdout)
-		}
-
-		yamlPath := filepath.Join(repo, ".keel", "adr", "ADR-20260405-abcd.yaml")
-		data, err := os.ReadFile(yamlPath)
-		assertNoError(t, err)
-
-		var parsed struct {
-			ID       string `yaml:"id"`
-			Type     string `yaml:"type"`
-			Title    string `yaml:"title"`
-			Status   string `yaml:"status"`
-			System   string `yaml:"system"`
-			Decision string `yaml:"decision"`
-			Options  []struct {
-				Name      string `yaml:"name"`
-				Rationale string `yaml:"rationale"`
-			} `yaml:"options"`
-			Consequences []string `yaml:"consequences"`
-			Sources      []struct {
-				URL  string `yaml:"url"`
-				Note string `yaml:"note"`
-			} `yaml:"sources"`
-			Seal      string `yaml:"seal"`
-			CreatedAt string `yaml:"created_at"`
-			UpdatedAt string `yaml:"updated_at"`
-		}
-		assertNoError(t, yaml.Unmarshal(data, &parsed))
-		if !regexp.MustCompile(`^ADR-\d{8}-[0-9a-f]{4}$`).MatchString(parsed.ID) {
-			t.Fatalf("invalid ID format: %s", parsed.ID)
-		}
-		if parsed.Type != "adr" || parsed.Status != "draft" || parsed.Title != "Use Pure-Go SQLite" || parsed.System != "core" {
-			t.Fatalf("unexpected parsed adr: %+v", parsed)
-		}
-		if len(parsed.Options) != 1 || parsed.Options[0].Name != "mattn/go-sqlite3" || parsed.Options[0].Rationale != "Requires CGO and C compiler" {
-			t.Fatalf("unexpected options: %+v", parsed.Options)
-		}
-		if len(parsed.Consequences) != 1 || parsed.Consequences[0] != "Single static binary across platforms" {
-			t.Fatalf("unexpected consequences: %+v", parsed.Consequences)
-		}
-		if len(parsed.Sources) != 1 || parsed.Sources[0].URL != "https://pkg.go.dev/modernc.org/sqlite" || parsed.Sources[0].Note != "Pure Go SQLite driver" {
-			t.Fatalf("unexpected sources: %+v", parsed.Sources)
-		}
-		if parsed.Seal != "" {
-			t.Fatalf("draft ADR must not have seal, got %q", parsed.Seal)
-		}
-	})
-
-	t.Run("enforces decision 1200 char cap", func(t *testing.T) {
-		longDec := strings.Repeat("a", 1201)
-		res := execCLI(t, repo, "new", "adr", "TooLong", "--decision", longDec)
+	assertNoError(t, yaml.Unmarshal([]byte(starter), &doc))
+	assertADRRecord(t, doc, "dispatch")
+	res := execCLIWithInput(t, repo, strings.NewReader(starter), "apply", "-f", "-")
+	assertExitCode(t, res, 0)
+	id := extractID(t, res.Stdout, "ADR-")
+	path := filepath.Join(repo, ".keel/adr", id+".yaml")
+	original, err := os.ReadFile(path)
+	assertNoError(t, err)
+	for _, tc := range []struct{ members, diagnostic string }{
+		{"systems: []", "systems requires at least one declared System slug"},
+		{"systems: [dispatch, dispatch]", `duplicate system "dispatch"`},
+		{"systems: [missing]", `unknown system "missing"`},
+	} {
+		invalid := strings.Replace(starter, "systems:\n  - dispatch", tc.members, 1)
+		res := execCLIWithInput(t, repo, strings.NewReader(invalid), "apply", "-f", "-")
 		assertExitCode(t, res, 1)
-		if !strings.Contains(res.Stderr, "1200") {
-			t.Fatalf("expected 1200 char cap error on stderr, got: %s", res.Stderr)
-		}
-	})
-
-	t.Run("apply -f - creates draft ADR from YAML stdin", func(t *testing.T) {
-		input := `type: adr
-title: Two-Layer ADR Immutability
-system: core
-decision: Seal accepted ADRs with SHA-256 and verify against Git base ref.
-options:
-  - name: Mutable status headers
-    rationale: Forces editing historical files on supersession.
-consequences:
-  - Accepted ADR files never change.
-supersedes:
-  - ADR-20260405-abcd
-sources:
-  - url: https://adr.github.io/
-    note: ADR background
-`
-		res := execCLICustom(t, cli.Options{
-			Stdin:   strings.NewReader(input),
-			WorkDir: repo,
-			Clock:   func() time.Time { return time.Date(2026, 4, 6, 9, 0, 0, 0, time.UTC) },
-			Rand:    bytes.NewReader([]byte{0x12, 0x34}),
-		}, "apply", "-f", "-")
-		assertExitCode(t, res, 0)
-		if !strings.Contains(res.Stdout, "Created adr ADR-20260406-1234") {
-			t.Fatalf("unexpected stdout:\n%s", res.Stdout)
-		}
-
-		data, err := os.ReadFile(filepath.Join(repo, ".keel", "adr", "ADR-20260406-1234.yaml"))
-		assertNoError(t, err)
-		if !strings.Contains(string(data), "status: draft") || !strings.Contains(string(data), "ADR-20260405-abcd") {
-			t.Fatalf("unexpected applied YAML:\n%s", string(data))
-		}
-	})
-}
-
-func TestADRDraftUpdateAcceptAndImmutability(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	createRes := execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 10, 0, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0xaa, 0xbb}),
-	}, "new", "adr", "Initial Draft Title", "--decision", "Initial decision.")
-	assertExitCode(t, createRes, 0)
-
-	const id = "ADR-20260405-aabb"
-	adrPath := filepath.Join(repo, ".keel", "adr", id+".yaml")
-
-	t.Run("draft ADR can be updated via update and apply", func(t *testing.T) {
-		updRes := execCLICustom(t, cli.Options{
-			WorkDir: repo,
-			Clock:   func() time.Time { return time.Date(2026, 4, 5, 11, 0, 0, 0, time.UTC) },
-		}, "update", id, "--title", "Refined Title", "--decision", "Refined decision rationale.")
-		assertExitCode(t, updRes, 0)
-
-		applyInput := `id: ADR-20260405-aabb
-type: adr
-title: Final Draft Title
-status: draft
-decision: Final draft decision rationale.
-consequences:
-  - Fast local queries
-`
-		appRes := execCLICustom(t, cli.Options{
-			Stdin:   strings.NewReader(applyInput),
-			WorkDir: repo,
-			Clock:   func() time.Time { return time.Date(2026, 4, 5, 12, 0, 0, 0, time.UTC) },
-		}, "apply", "-f", "-")
-		assertExitCode(t, appRes, 0)
-
-		data, err := os.ReadFile(adrPath)
-		assertNoError(t, err)
-		if !strings.Contains(string(data), "Final Draft Title") || !strings.Contains(string(data), "Fast local queries") {
-			t.Fatalf("expected updated draft content, got:\n%s", string(data))
-		}
-	})
-
-	t.Run("update --accept transitions to accepted, stamps accepted_at, and embeds valid sha256 seal", func(t *testing.T) {
-		accTime := time.Date(2026, 4, 5, 15, 0, 0, 0, time.UTC)
-		res := execCLICustom(t, cli.Options{
-			WorkDir: repo,
-			Clock:   func() time.Time { return accTime },
-		}, "update", id, "--accept")
-		assertExitCode(t, res, 0)
-		if res.Stderr != "" {
-			t.Fatalf("expected empty stderr, got: %s", res.Stderr)
-		}
-
-		raw, err := os.ReadFile(adrPath)
-		assertNoError(t, err)
-
-		var parsed struct {
-			Status     string `yaml:"status"`
-			AcceptedAt string `yaml:"accepted_at"`
-			Seal       string `yaml:"seal"`
-		}
-		assertNoError(t, yaml.Unmarshal(raw, &parsed))
-		if parsed.Status != "accepted" {
-			t.Fatalf("status = %q, want accepted", parsed.Status)
-		}
-		if parsed.AcceptedAt != accTime.Format(time.RFC3339) {
-			t.Fatalf("accepted_at = %q, want %q", parsed.AcceptedAt, accTime.Format(time.RFC3339))
-		}
-		if !regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(parsed.Seal) {
-			t.Fatalf("invalid seal format: %q", parsed.Seal)
-		}
-
-		// Independently verify seal by removing the seal line from canonical YAML and hashing.
-		var lines []string
-		for _, line := range strings.Split(string(raw), "\n") {
-			if strings.HasPrefix(line, "seal: ") {
-				continue
-			}
-			lines = append(lines, line)
-		}
-		withoutSeal := []byte(strings.Join(lines, "\n"))
-		sum := sha256.Sum256(withoutSeal)
-		wantSeal := "sha256:" + hex.EncodeToString(sum[:])
-		if parsed.Seal != wantSeal {
-			t.Fatalf("seal mismatch: got %s, want %s\nYAML without seal:\n%s", parsed.Seal, wantSeal, string(withoutSeal))
-		}
-	})
-
-	t.Run("mutations to accepted ADR via update or apply are refused with self-correcting hint", func(t *testing.T) {
-		before, err := os.ReadFile(adrPath)
-		assertNoError(t, err)
-
-		updRes := execCLI(t, repo, "update", id, "--decision", "Tampered decision.")
-		assertExitCode(t, updRes, 1)
-		if !strings.Contains(updRes.Stderr, "supersedes: ["+id+"]") {
-			t.Fatalf("expected self-correcting supersedes hint on stderr, got:\n%s", updRes.Stderr)
-		}
-
-		reAcceptRes := execCLI(t, repo, "update", id, "--accept")
-		assertExitCode(t, reAcceptRes, 1)
-		if !strings.Contains(reAcceptRes.Stderr, "supersedes: ["+id+"]") {
-			t.Fatalf("expected self-correcting supersedes hint on stderr, got:\n%s", reAcceptRes.Stderr)
-		}
-
-		applyInput := `id: ADR-20260405-aabb
-type: adr
-title: Tampered
-status: draft
-decision: Tampered via apply.
-`
-		appRes := execCLIWithInput(t, repo, strings.NewReader(applyInput), "apply", "-f", "-")
-		assertExitCode(t, appRes, 1)
-		if !strings.Contains(appRes.Stderr, "supersedes: ["+id+"]") {
-			t.Fatalf("expected self-correcting supersedes hint on stderr, got:\n%s", appRes.Stderr)
-		}
-
-		after, err := os.ReadFile(adrPath)
-		assertNoError(t, err)
-		if !bytes.Equal(before, after) {
-			t.Fatalf("accepted ADR file was modified!\nbefore:\n%s\nafter:\n%s", string(before), string(after))
-		}
-	})
-}
-
-func TestADRSupersessionIndexListAndShow(t *testing.T) {
-	repo := initGitRepo(t)
-	assertExitCode(t, execCLI(t, repo, "init"), 0)
-
-	// Create and accept ADR1.
-	assertExitCode(t, execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 10, 0, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0x00, 0x01}),
-	}, "new", "adr", "Use JSON Files", "--decision", "Store records as JSON."), 0)
-
-	const adr1ID = "ADR-20260405-0001"
-	assertExitCode(t, execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 5, 11, 0, 0, 0, time.UTC) },
-	}, "update", adr1ID, "--accept"), 0)
-
-	adr1Path := filepath.Join(repo, ".keel", "adr", adr1ID+".yaml")
-	adr1Before, err := os.ReadFile(adr1Path)
-	assertNoError(t, err)
-
-	// Create and accept ADR2 superseding ADR1.
-	assertExitCode(t, execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 6, 10, 0, 0, 0, time.UTC) },
-		Rand:    bytes.NewReader([]byte{0x00, 0x02}),
-	}, "new", "adr", "Use Canonical YAML", "--decision", "Store records as canonical YAML.", "--supersedes", adr1ID), 0)
-
-	const adr2ID = "ADR-20260406-0002"
-	assertExitCode(t, execCLICustom(t, cli.Options{
-		WorkDir: repo,
-		Clock:   func() time.Time { return time.Date(2026, 4, 6, 11, 0, 0, 0, time.UTC) },
-	}, "update", adr2ID, "--accept"), 0)
-
-	// ADR1 file on disk must be untouched.
-	adr1After, err := os.ReadFile(adr1Path)
-	assertNoError(t, err)
-	if !bytes.Equal(adr1Before, adr1After) {
-		t.Fatalf("ADR1 file was modified on supersession")
+		assertContains(t, res.Stderr, tc.diagnostic)
 	}
-
-	t.Run("keel list shows both accepted and effective superseded state", func(t *testing.T) {
-		human := execCLI(t, repo, "list", "--type", "adr")
-		assertExitCode(t, human, 0)
-		if !strings.Contains(human.Stdout, adr1ID) || !strings.Contains(human.Stdout, "accepted") || !strings.Contains(human.Stdout, "superseded") {
-			t.Fatalf("expected accepted and superseded state in human list:\n%s", human.Stdout)
+	res = execCLI(t, repo, "update", id, "--system", "missing")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, `unknown system "missing"`)
+	for _, key := range retiredADRFields {
+		invalid := starter + key + ": unused\n"
+		res := execCLIWithInput(t, repo, strings.NewReader(invalid), "apply", "-f", "-")
+		assertExitCode(t, res, 1)
+		assertContains(t, res.Stderr, "field "+key+" not found")
+	}
+	for _, args := range [][]string{
+		{"new", "adr", "--supersedes", id}, {"new", "adr", "--source", "example"}, {"new", "adr", "--status", "draft"},
+		{"update", id, "--accept"}, {"update", id, "--source", "example"}, {"update", id, "--supersedes", id}, {"check", "--base", "HEAD"},
+	} {
+		res := execCLI(t, repo, args...)
+		if res.ExitCode == 0 {
+			t.Fatalf("obsolete input accepted: %v", args)
 		}
-
-		tsv := execCLI(t, repo, "list", "--type", "adr", "--tsv")
-		assertExitCode(t, tsv, 0)
-		if !strings.Contains(tsv.Stdout, adr1ID+"\tadr\t\taccepted\tsuperseded_by="+adr2ID) {
-			t.Fatalf("expected TSV meta superseded_by=%s for %s, got:\n%s", adr2ID, adr1ID, tsv.Stdout)
-		}
-
-		js := execCLI(t, repo, "list", "--type", "adr", "--json")
-		assertExitCode(t, js, 0)
-		var rows []struct {
-			ID           string   `json:"id"`
-			Status       string   `json:"status"`
-			SupersededBy []string `json:"superseded_by"`
-		}
-		assertNoError(t, json.Unmarshal([]byte(js.Stdout), &rows))
-		if len(rows) != 2 {
-			t.Fatalf("expected 2 ADR rows, got %d", len(rows))
-		}
-		if rows[0].ID != adr1ID || rows[0].Status != "accepted" || len(rows[0].SupersededBy) != 1 || rows[0].SupersededBy[0] != adr2ID {
-			t.Fatalf("unexpected ADR1 row: %+v", rows[0])
-		}
-		if rows[1].ID != adr2ID || rows[1].Status != "accepted" || len(rows[1].SupersededBy) != 0 {
-			t.Fatalf("unexpected ADR2 row: %+v", rows[1])
-		}
-	})
-
-	t.Run("keel show displays accepted and effective superseded state", func(t *testing.T) {
-		show1 := execCLI(t, repo, "show", adr1ID)
-		assertExitCode(t, show1, 0)
-		for _, want := range []string{adr1ID, "Use JSON Files", "accepted", "superseded", adr2ID, "sha256:"} {
-			if !strings.Contains(show1.Stdout, want) {
-				t.Fatalf("expected %q in show output:\n%s", want, show1.Stdout)
+		assertContains(t, res.Stderr, "unknown flag")
+	}
+	res = execCLI(t, repo, "update", id, "--status", "draft")
+	assertExitCode(t, res, 2)
+	assertContains(t, res.Stderr, "--status does not apply to ADRs")
+	for _, args := range [][]string{{"new", "adr", "--help"}, {"update", "--help"}, {"check", "--help"}, {"show", id}, {"list", "--type", "adr"}} {
+		out := mustCLI(t, repo, args...)
+		for _, stale := range []string{"--accept", "--source", "--supersedes", "draft ADR", "immutability", "Seal:", "Supersedes:", "AcceptedAt:"} {
+			if strings.Contains(out, stale) {
+				t.Fatalf("%v exposes retired %q:\n%s", args, stale, out)
 			}
 		}
+	}
+	unchanged, err := os.ReadFile(path)
+	assertNoError(t, err)
+	if string(original) != string(unchanged) {
+		t.Fatal("rejected updates changed the ADR")
+	}
+	assertNoError(t, os.WriteFile(path, append(original, []byte("seal: retired\n")...), 0o644))
+	res = execCLI(t, repo, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, "yaml_parse", id, "field seal not found")
+	assertNoError(t, os.WriteFile(path, []byte(strings.Replace(string(original), "  - dispatch", "  - missing", 1)), 0o644))
+	res = execCLI(t, repo, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stderr, "schema", id, `unknown system "missing"`)
+}
 
-		show1JSON := execCLI(t, repo, "show", adr1ID, "--json")
-		assertExitCode(t, show1JSON, 0)
-		var view struct {
-			ID              string   `json:"id"`
-			Status          string   `json:"status"`
-			EffectiveStatus string   `json:"effective_status"`
-			SupersededBy    []string `json:"superseded_by"`
+func assertADRRecord(t *testing.T, doc map[string]any, want ...any) {
+	t.Helper()
+	members, ok := doc["systems"].([]any)
+	if !ok || !slices.Equal(members, want) {
+		t.Fatalf("unexpected membership: %v", doc)
+	}
+	for _, key := range retiredADRFields {
+		if _, ok := doc[key]; ok {
+			t.Fatalf("retired field %q appeared in %v", key, doc)
 		}
-		assertNoError(t, json.Unmarshal([]byte(show1JSON.Stdout), &view))
-		if view.Status != "accepted" || view.EffectiveStatus != "superseded" || len(view.SupersededBy) != 1 || view.SupersededBy[0] != adr2ID {
-			t.Fatalf("unexpected show --json view: %+v", view)
-		}
-
-		show2 := execCLI(t, repo, "show", adr2ID)
-		assertExitCode(t, show2, 0)
-		if !strings.Contains(show2.Stdout, "Supersedes:") || !strings.Contains(show2.Stdout, adr1ID) {
-			t.Fatalf("expected Supersedes %s in ADR2 show output:\n%s", adr1ID, show2.Stdout)
-		}
-	})
+	}
 }

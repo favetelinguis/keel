@@ -29,14 +29,8 @@ type Diagnostic struct {
 	Hint     string   `json:"hint,omitempty"`
 }
 
-// Options configures a keel check run.
-type Options struct {
-	BaseRef string
-}
-
 // Report summarizes all diagnostics produced by keel check.
 type Report struct {
-	BaseRef     string       `json:"base_ref,omitempty"`
 	Diagnostics []Diagnostic `json:"diagnostics"`
 	ErrorCount  int          `json:"error_count"`
 	WarnCount   int          `json:"warn_count"`
@@ -62,7 +56,6 @@ type loadedStore struct {
 
 	termByID  map[string]loadedTerm
 	issueByID map[string]loadedIssue
-	adrByID   map[string]loadedADR
 }
 
 type loadedTerm struct {
@@ -91,11 +84,7 @@ type loadedSystem struct {
 }
 
 // Run executes the full keel check verification suite against st.
-func Run(st *store.Store, opts Options) (*Report, error) {
-	cfg, err := st.LoadConfig()
-	if err != nil {
-		return nil, err
-	}
+func Run(st *store.Store) (*Report, error) {
 	pol, err := st.LoadPolicy()
 	if err != nil {
 		return nil, err
@@ -109,10 +98,6 @@ func Run(st *store.Store, opts Options) (*Report, error) {
 
 	checkEdgeTargets(ls, report)
 	checkIssueCycles(ls, pol, report)
-	checkADRSeals(ls, report)
-	if err := checkADRGitImmutability(st, cfg, ls, opts.BaseRef, report); err != nil {
-		return nil, err
-	}
 	if err := checkSystems(st, ls, pol, report); err != nil {
 		return nil, err
 	}
@@ -131,7 +116,6 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 	ls := &loadedStore{
 		termByID:  make(map[string]loadedTerm),
 		issueByID: make(map[string]loadedIssue),
-		adrByID:   make(map[string]loadedADR),
 	}
 	seenIDs := make(map[string]string) // id -> first relPath
 
@@ -164,7 +148,7 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 		seenIDs[id] = relPath
 	}
 
-	// Systems first: every other record validates its system: against their slugs.
+	// Systems first: every other record validates membership against their slugs.
 	var slugs []string
 	seenSlugs := make(map[string]string)
 	for _, f := range files {
@@ -296,9 +280,6 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 			}
 			la := loadedADR{path: rel, adr: a}
 			ls.adrs = append(ls.adrs, la)
-			if a.ID != "" {
-				ls.adrByID[a.ID] = la
-			}
 
 		case model.TypeReq:
 			r, err := store.LoadReqFile(f.Path)
@@ -354,21 +335,6 @@ func checkEdgeTargets(ls *loadedStore, report *Report) {
 		checkIssueRef("caused_by", iss.CausedBy)
 		for _, b := range iss.BlockedBy {
 			checkIssueRef("blocked_by", b)
-		}
-	}
-
-	for _, la := range ls.adrs {
-		for _, sup := range la.adr.Supersedes {
-			if _, ok := ls.adrByID[sup]; !ok {
-				report.Add(Diagnostic{
-					Severity: SeverityError,
-					Rule:     "dangling_edge",
-					ID:       la.adr.ID,
-					Path:     la.path,
-					Message:  fmt.Sprintf("supersedes references unknown ADR %q", sup),
-					Hint:     "remove or update supersedes in " + la.path,
-				})
-			}
 		}
 	}
 }

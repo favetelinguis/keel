@@ -1,6 +1,6 @@
 ---
 name: domain-modeling
-description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or superseding ADRs, mapping Systems, or defining Requirements.
+description: Build and sharpen a project's domain model in keel. Use when discussing codebase terminology, managing Terms, recording or replacing ADRs, mapping Systems, or defining Requirements.
 ---
 
 # Domain Modeling
@@ -51,17 +51,10 @@ Terms should be devoid of implementation details: define what a concept *is*, no
 
 ### Offer ADRs sparingly
 
-Record **ADRs** once design decisions settle (for example, right after a grilling session confirms shared understanding) rather than mid-interview while trade-offs are still shifting. Only offer an **ADR** when all three are true:
-
-1. **Hard to reverse**: the cost of changing your mind later is meaningful
-2. **Surprising without context**: a future reader will wonder "why did they do it this way?"
-3. **The result of a real trade-off**: there were genuine alternatives and you picked one for specific reasons
-
-If any of the three is missing, skip the ADR. Confirm before sealing (`--accept`), since accepted ADRs are immutable. Use the rules in [ADR-FORMAT.md](./ADR-FORMAT.md).
+When a decision settles, apply the three qualification criteria in [ADR-FORMAT.md](./ADR-FORMAT.md). Confirm qualifying decisions conversationally before recording. Use the same format to replace or remove outdated decisions.
 
 ```bash
-keel new adr "<decision>" --system "<system>"
-keel update <id> --accept    # seal once finalized
+keel new adr "<short title>" --system "<slug>" --decision "<context, decision, and why>"
 ```
 
 ### Map Systems when ownership or a contract settles
@@ -79,4 +72,4 @@ Once any **System** exists, every `--system` value must be a declared slug.
 
 State what must be true, even before code exists. Name every **System** the rule applies to; when adding a **System**, consider whether it shares an existing rule. Read [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md#requirements) for the creation example.
 
-Run `keel check` after adding or updating records to verify membership, topology, seals, and glossary integrity.
+Run `keel check` after adding or updating records to verify membership, topology, and glossary integrity.

@@ -8,11 +8,11 @@ status: active
 summary: Assemble a deterministic, token-budgeted **Context Packet** for an **Issue**, **System**, path, diff, or whole-System map.
 flow:
   - Identify direct Systems from explicit selection, Issue membership, or the scopes covering requested paths.
-  - Match active Requirements by System membership and preserve useful explicit Issue references and synonym matches.
+  - Match active Requirements and current ADRs independently by System membership; preserve useful explicit Issue references and synonym matches.
   - Show one-hop System contracts and define only referenced Terms.
 must:
-  - Deduplicate shared records and exclude rules implied only by a contract.
+  - Deduplicate shared records and exclude rules and decisions implied only by a contract.
   - Compact output to the token budget and report omissions deterministically.
   - Render the active System map sorted by slug.
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2027-01-01T11:31:08Z
+updated_at: 2027-01-01T11:43:49Z

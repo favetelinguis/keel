@@ -81,12 +81,8 @@ func newListCommand(opts Options) *cobra.Command {
 				if sys == "" {
 					sys = "-"
 				}
-				status := r.Status
-				if len(r.SupersededBy) > 0 {
-					status = status + " (superseded)"
-				}
-				if status != "" && r.Type != "term" {
-					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-22s %-8s %s\n", r.ID, r.Type, status, sys, r.Title)
+				if r.Status != "" && r.Type != "term" {
+					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-22s %-8s %s\n", r.ID, r.Type, r.Status, sys, r.Title)
 				} else {
 					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %-8s %s\n", r.ID, r.Type, sys, r.Title)
 				}

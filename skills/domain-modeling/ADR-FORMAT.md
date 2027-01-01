@@ -1,13 +1,12 @@
 # ADR Format (Keel)
 
-ADRs live in `.keel/` as typed `adr` records created via `keel new adr`. Never create standalone ADR Markdown files.
+ADRs live in `.keel/` as typed YAML with Keel-generated IDs. Name each applicable System with a repeated `--system`; no Requirement is needed.
 
-## Body structure
+## Template
 
-Keep the body tight:
-
-```markdown
-{1-3 sentences: what's the context, what did we decide, and why.}
+```yaml
+title: "Short title of the decision"
+decision: "1-3 sentences: what's the context, what did we decide, and why."
 ```
 
 That's it. An ADR can be a single paragraph. The value is in recording *that* a decision was made and *why*, not in filling out sections.
@@ -19,16 +18,9 @@ Only include these when they add genuine value. Most ADRs won't need them.
 - **Considered Options**: only when the rejected alternatives are worth remembering
 - **Consequences**: only when non-obvious downstream effects need to be called out
 
-## Accepting and superseding
+## When a decision changes
 
-Accepted ADRs are cryptographically sealed (`keel update <id> --accept`) and immutable under `keel check`.
-
-When a decision changes:
-
-1. Create a new ADR recording the new decision (`keel new adr "<new decision>" --supersedes <old-id>`).
-2. List the old approach in **Considered Options** ("we did this, and dropped it, because...").
-3. Accept and seal the new ADR (`keel update <new-id> --accept`).
-4. Never edit or delete a previously accepted ADR.
+Confirm the new decision conversationally, then write a new ADR. List the old approach in **Considered Options** ("we did this, and dropped it, because..."), then delete the old YAML record. Also delete decisions that no longer qualify. Git keeps the history; context shows current decisions.
 
 ## When to offer an ADR
 

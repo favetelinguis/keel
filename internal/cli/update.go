@@ -43,9 +43,6 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		decision     string
 		options      []string
 		consequences []string
-		supersedes   []string
-		sources      []string
-		accept       bool
 
 		// Requirement flags
 		flow, must, dont []string
@@ -58,7 +55,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:   "update <id|slug>",
-		Short: "Update an Issue, System, Requirement, or draft ADR",
+		Short: "Update an Issue, System, Requirement, or ADR",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -199,12 +196,12 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				return nil
 
 			case string(model.TypeADR):
+				if cmd.Flags().Changed("status") {
+					return failErr(opts, 2, errors.New("--status does not apply to ADRs"))
+				}
 				adr, err := st.LoadADR(row.ID)
 				if err != nil {
 					return failErr(opts, 1, fmt.Errorf("load adr %s: %w", row.ID, err))
-				}
-				if adr.Status == model.ADRStatusAccepted {
-					return failErr(opts, 1, &store.AcceptedADRImmutableError{ID: adr.ID})
 				}
 
 				if cmd.Flags().Changed("title") {
@@ -214,10 +211,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					adr.Decision = strings.TrimSpace(decision)
 				}
 				if cmd.Flags().Changed("system") {
-					if len(members) != 1 {
-						return failErr(opts, 2, errors.New("ADR update accepts only one --system"))
-					}
-					adr.System = strings.TrimSpace(members[0])
+					adr.Systems = members
 				}
 				if cmd.Flags().Changed("option") {
 					parsedOpts, err := parseADROptions(options)
@@ -229,29 +223,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				if cmd.Flags().Changed("consequence") {
 					adr.Consequences = cleanStrings(consequences)
 				}
-				if cmd.Flags().Changed("supersedes") {
-					adr.Supersedes = cleanStrings(supersedes)
-				}
-				if cmd.Flags().Changed("source") {
-					parsedSources, err := parseSources(sources)
-					if err != nil {
-						return failErr(opts, 2, err)
-					}
-					adr.Sources = parsedSources
-				}
-
 				adr.UpdatedAt = now
-
-				if accept {
-					adr.Status = model.ADRStatusAccepted
-					acc := now
-					adr.AcceptedAt = &acc
-					seal, err := adr.ComputeSeal()
-					if err != nil {
-						return failErr(opts, 1, err)
-					}
-					adr.Seal = seal
-				}
 
 				if err := adr.Validate(systems); err != nil {
 					return failErr(opts, 1, err)
@@ -262,13 +234,8 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					return failErr(opts, 1, err)
 				}
 
-				if accept {
-					_, _ = fmt.Fprintf(opts.Stdout, "Accepted and sealed adr %s (%s) at %s\nSeal: %s\nNEXT: run `keel show %s` to inspect.\n",
-						adr.ID, adr.Title, st.RelPath(path), adr.Seal, adr.ID)
-					return nil
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "Updated adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` to seal.\n",
-					adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
+				_, _ = fmt.Fprintf(opts.Stdout, "Updated adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+					adr.ID, adr.Title, st.RelPath(path), adr.ID)
 				return nil
 
 			case string(model.TypeReq):
@@ -388,12 +355,9 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	// ADR flags
 	cmd.Flags().StringVar(&title, "title", "", "updated ADR, Requirement or System title")
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "updated ADR decision (<=1200 chars)")
-	cmd.Flags().StringArrayVar(&members, "system", nil, "replace declared System membership (repeatable for Issues and Requirements); use --system '' to clear an Issue")
+	cmd.Flags().StringArrayVar(&members, "system", nil, "replace declared System membership (repeatable); use --system '' to clear an Issue")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "replace considered options ('name:rationale', repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "replace consequences (repeatable)")
-	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "replace superseded ADR ID(s)")
-	cmd.Flags().StringArrayVar(&sources, "source", nil, "replace inline sources ('url' or 'url|note', repeatable)")
-	cmd.Flags().BoolVar(&accept, "accept", false, "validate, transition draft ADR to accepted, and embed SHA-256 seal")
 
 	// Requirement flags
 	cmd.Flags().StringArrayVar(&flow, "flow", nil, "replace Requirement flow (repeatable); pass an empty value to clear")

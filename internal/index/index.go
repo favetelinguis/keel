@@ -18,7 +18,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 8
+const schemaVersion = 9
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS entities (
 	status TEXT NOT NULL DEFAULT '',
 	triage TEXT NOT NULL DEFAULT '',
 	meta TEXT NOT NULL DEFAULT '',
-	system TEXT NOT NULL DEFAULT '',
+	slug TEXT NOT NULL DEFAULT '',
 	systems TEXT NOT NULL DEFAULT '[]',
 	parent TEXT NOT NULL DEFAULT '',
 	title TEXT NOT NULL,
@@ -52,12 +52,6 @@ CREATE TABLE IF NOT EXISTS entity_labels (
 	PRIMARY KEY (entity_id, label)
 );
 
-CREATE TABLE IF NOT EXISTS adr_supersedes (
-	adr_id TEXT NOT NULL,
-	supersedes_id TEXT NOT NULL,
-	PRIMARY KEY (adr_id, supersedes_id)
-);
-
 CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 	id UNINDEXED,
 	type UNINDEXED,
@@ -69,23 +63,22 @@ CREATE VIRTUAL TABLE IF NOT EXISTS entities_fts USING fts5(
 
 // EntityRow is a projected summary of an indexed entity.
 type EntityRow struct {
-	ID           string   `json:"id"`
-	Type         string   `json:"type"`
-	Kind         string   `json:"kind,omitempty"`
-	Status       string   `json:"status,omitempty"`
-	Triage       string   `json:"triage,omitempty"`
-	Meta         string   `json:"meta,omitempty"`
-	System       string   `json:"system,omitempty"` // System slug or singular membership on unconverted records.
-	Systems      []string `json:"systems,omitempty"`
-	Parent       string   `json:"parent,omitempty"`
-	Labels       []string `json:"labels,omitempty"`
-	Title        string   `json:"title"`
-	Body         string   `json:"body,omitempty"`
-	Avoid        string   `json:"avoid,omitempty"`
-	YAMLPath     string   `json:"yaml_path"`
-	CreatedAt    string   `json:"created_at"`
-	UpdatedAt    string   `json:"updated_at"`
-	SupersededBy []string `json:"superseded_by,omitempty"`
+	ID        string   `json:"id"`
+	Type      string   `json:"type"`
+	Kind      string   `json:"kind,omitempty"`
+	Status    string   `json:"status,omitempty"`
+	Triage    string   `json:"triage,omitempty"`
+	Meta      string   `json:"meta,omitempty"`
+	Slug      string   `json:"slug,omitempty"`
+	Systems   []string `json:"systems,omitempty"`
+	Parent    string   `json:"parent,omitempty"`
+	Labels    []string `json:"labels,omitempty"`
+	Title     string   `json:"title"`
+	Body      string   `json:"body,omitempty"`
+	Avoid     string   `json:"avoid,omitempty"`
+	YAMLPath  string   `json:"yaml_path"`
+	CreatedAt string   `json:"created_at"`
+	UpdatedAt string   `json:"updated_at"`
 }
 
 // SystemColumn formats all memberships in the existing single display column.
@@ -93,7 +86,7 @@ func (r EntityRow) SystemColumn() string {
 	if len(r.Systems) > 0 {
 		return strings.Join(r.Systems, ",")
 	}
-	return r.System
+	return r.Slug
 }
 
 // ListFilter filters list and search queries.
@@ -358,7 +351,7 @@ func (idx *Index) Sync() error {
 			continue
 		}
 
-		row, supersedes, err := parseEntityRow(f)
+		row, err := parseEntityRow(f)
 		if err != nil {
 			return err
 		}
@@ -368,14 +361,14 @@ func (idx *Index) Sync() error {
 			return err
 		}
 		if _, err := tx.Exec(`
-			INSERT INTO entities (id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at)
+			INSERT INTO entities (id, type, kind, status, triage, meta, slug, systems, parent, title, body, avoid, yaml_path, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				type=excluded.type, kind=excluded.kind, status=excluded.status, triage=excluded.triage, meta=excluded.meta,
-				system=excluded.system, systems=excluded.systems, parent=excluded.parent, title=excluded.title, body=excluded.body,
+				slug=excluded.slug, systems=excluded.systems, parent=excluded.parent, title=excluded.title, body=excluded.body,
 				avoid=excluded.avoid, yaml_path=excluded.yaml_path,
 				created_at=excluded.created_at, updated_at=excluded.updated_at
-		`, row.ID, row.Type, row.Kind, row.Status, row.Triage, row.Meta, row.System, string(members), row.Parent, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
+		`, row.ID, row.Type, row.Kind, row.Status, row.Triage, row.Meta, row.Slug, string(members), row.Parent, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
 			return err
 		}
 
@@ -384,15 +377,6 @@ func (idx *Index) Sync() error {
 		}
 		for _, lbl := range row.Labels {
 			if _, err := tx.Exec("INSERT OR IGNORE INTO entity_labels (entity_id, label) VALUES (?, ?)", row.ID, lbl); err != nil {
-				return err
-			}
-		}
-
-		if _, err := tx.Exec("DELETE FROM adr_supersedes WHERE adr_id = ?", row.ID); err != nil {
-			return err
-		}
-		for _, supID := range supersedes {
-			if _, err := tx.Exec("INSERT OR IGNORE INTO adr_supersedes (adr_id, supersedes_id) VALUES (?, ?)", row.ID, supID); err != nil {
 				return err
 			}
 		}
@@ -425,9 +409,6 @@ func (idx *Index) Sync() error {
 		if _, err := tx.Exec("DELETE FROM entity_labels WHERE entity_id = ?", prev.entityID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec("DELETE FROM adr_supersedes WHERE adr_id = ?", prev.entityID); err != nil {
-			return err
-		}
 		if _, err := tx.Exec("DELETE FROM entities_fts WHERE id = ?", prev.entityID); err != nil {
 			return err
 		}
@@ -439,12 +420,12 @@ func (idx *Index) Sync() error {
 	return tx.Commit()
 }
 
-func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
+func parseEntityRow(f *store.EntityFile) (EntityRow, error) {
 	switch f.Type {
 	case model.TypeTerm:
 		t, err := store.LoadTermFile(f.Path)
 		if err != nil {
-			return EntityRow{}, nil, err
+			return EntityRow{}, err
 		}
 		return EntityRow{
 			ID:        t.ID,
@@ -457,11 +438,11 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			YAMLPath:  f.RelPath,
 			CreatedAt: t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: t.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil, nil
+		}, nil
 	case model.TypeIssue:
 		iss, err := store.LoadIssueFile(f.Path)
 		if err != nil {
-			return EntityRow{}, nil, err
+			return EntityRow{}, err
 		}
 		var bodyParts []string
 		if iss.Description != "" {
@@ -495,11 +476,11 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			YAMLPath:  f.RelPath,
 			CreatedAt: iss.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: iss.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil, nil
+		}, nil
 	case model.TypeADR:
 		a, err := store.LoadADRFile(f.Path)
 		if err != nil {
-			return EntityRow{}, nil, err
+			return EntityRow{}, err
 		}
 		var bodyParts []string
 		bodyParts = append(bodyParts, a.Decision)
@@ -510,20 +491,18 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 		return EntityRow{
 			ID:        a.ID,
 			Type:      string(model.TypeADR),
-			Status:    string(a.Status),
-			Meta:      "",
-			System:    a.System,
+			Systems:   a.Systems,
 			Title:     a.Title,
 			Body:      strings.Join(bodyParts, "\n"),
 			Avoid:     "",
 			YAMLPath:  f.RelPath,
 			CreatedAt: a.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: a.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, a.Supersedes, nil
+		}, nil
 	case model.TypeReq:
 		r, err := store.LoadReqFile(f.Path)
 		if err != nil {
-			return EntityRow{}, nil, err
+			return EntityRow{}, err
 		}
 		var bodyParts []string
 		bodyParts = append(bodyParts, r.Summary)
@@ -540,11 +519,11 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			YAMLPath:  f.RelPath,
 			CreatedAt: r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: r.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil, nil
+		}, nil
 	case model.TypeSystem:
 		sys, err := store.LoadSystemFile(f.Path)
 		if err != nil {
-			return EntityRow{}, nil, err
+			return EntityRow{}, err
 		}
 		bodyParts := []string{sys.Slug, sys.Summary}
 		bodyParts = append(bodyParts, sys.Scope...)
@@ -560,50 +539,16 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			Type:      string(model.TypeSystem),
 			Status:    string(sys.Status),
 			Meta:      meta,
-			System:    sys.Slug,
+			Slug:      sys.Slug,
 			Title:     sys.Title,
 			Body:      strings.Join(bodyParts, "\n"),
 			YAMLPath:  f.RelPath,
 			CreatedAt: sys.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 			UpdatedAt: sys.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
-		}, nil, nil
+		}, nil
 	default:
-		return EntityRow{}, nil, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
+		return EntityRow{}, fmt.Errorf("unsupported entity type %q in %s", f.Type, f.RelPath)
 	}
-}
-
-// SupersededBy returns the sorted list of ADR IDs that declare supersedes: [adrID].
-func (idx *Index) SupersededBy(adrID string) ([]string, error) {
-	rows, err := idx.db.Query("SELECT adr_id FROM adr_supersedes WHERE supersedes_id = ? ORDER BY adr_id ASC", adrID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var out []string
-	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
-}
-
-func (idx *Index) enrichRow(r *EntityRow) error {
-	if r.Type != string(model.TypeADR) {
-		return nil
-	}
-	supBy, err := idx.SupersededBy(r.ID)
-	if err != nil {
-		return err
-	}
-	if len(supBy) > 0 {
-		r.SupersededBy = supBy
-		r.Meta = "superseded_by=" + strings.Join(supBy, ",")
-	}
-	return nil
 }
 
 type rowScanner interface {
@@ -613,7 +558,7 @@ type rowScanner interface {
 func scanEntityRow(sc rowScanner) (EntityRow, error) {
 	var r EntityRow
 	var members string
-	if err := sc.Scan(&r.ID, &r.Type, &r.Kind, &r.Status, &r.Triage, &r.Meta, &r.System, &members, &r.Parent, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	if err := sc.Scan(&r.ID, &r.Type, &r.Kind, &r.Status, &r.Triage, &r.Meta, &r.Slug, &members, &r.Parent, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return r, err
 	}
 	if err := json.Unmarshal([]byte(members), &r.Systems); err != nil {
@@ -640,7 +585,7 @@ func buildFilterWhere(tableAlias string, filter ListFilter, extraWhere []string,
 		args = append(args, filter.Type)
 	}
 	if filter.System != "" {
-		where = append(where, "("+prefix+"system = ? OR EXISTS (SELECT 1 FROM json_each("+prefix+"systems) AS member WHERE member.value = ?))")
+		where = append(where, "("+prefix+"slug = ? OR EXISTS (SELECT 1 FROM json_each("+prefix+"systems) AS member WHERE member.value = ?))")
 		args = append(args, filter.System, filter.System)
 	}
 	if filter.Status != "" {
@@ -678,7 +623,7 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 		queryArgs = append(queryArgs, filter.Limit)
 	}
 	rows, err := idx.db.Query(`
-		SELECT id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
+		SELECT id, type, kind, status, triage, meta, slug, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities `+whereClause+`
 		ORDER BY created_at ASC, id ASC`+limitSQL+`
 	`, queryArgs...)
@@ -697,11 +642,6 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
-	}
-	for i := range out {
-		if err := idx.enrichRow(&out[i]); err != nil {
-			return nil, 0, err
-		}
 	}
 	return out, total, nil
 }
@@ -733,16 +673,13 @@ func (idx *Index) OpenChildIssues(parentID string) ([]string, error) {
 // case-insensitive canonical name, in that order of precedence.
 func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
 	r, err := scanEntityRow(idx.db.QueryRow(`
-		SELECT id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
+		SELECT id, type, kind, status, triage, meta, slug, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities
-		WHERE id = ? OR (type = 'system' AND system = ?) OR (type = 'term' AND LOWER(title) = LOWER(?))
+		WHERE id = ? OR (type = 'system' AND slug = ?) OR (type = 'term' AND LOWER(title) = LOWER(?))
 		ORDER BY CASE WHEN id = ? THEN 0 WHEN type = 'system' THEN 1 ELSE 2 END
 		LIMIT 1
 	`, idOrName, idOrName, idOrName, idOrName))
 	if err == nil {
-		if err := idx.enrichRow(&r); err != nil {
-			return EntityRow{}, err
-		}
 		return r, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -779,7 +716,7 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 		queryArgs = append(queryArgs, filter.Limit)
 	}
 	rows, err := idx.db.Query(`
-		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.system, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.slug, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`
@@ -811,11 +748,6 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, 0, err
-	}
-	for i := range out {
-		if err := idx.enrichRow(&out[i].EntityRow); err != nil {
-			return nil, 0, err
-		}
 	}
 	return out, total, nil
 }
@@ -866,7 +798,7 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 	}
 	args = append(args, limit)
 	rows, err := idx.db.Query(`
-		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.system, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.slug, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`

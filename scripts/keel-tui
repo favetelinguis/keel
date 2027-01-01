@@ -143,7 +143,6 @@ format_rows() {
         disp = col tbadge reset " " title
         extra = ""
         if (meta != "") extra = meta
-        else if (type == "adr" && status != "accepted") extra = status
         if (sys != "") extra = (extra != "" ? extra " · " sys : sys)
         if (extra != "") disp = disp " " dim "(" extra ")" reset
       } else {
@@ -155,7 +154,6 @@ format_rows() {
           disp = "  " col tbadge reset " " title
           extra = ""
           if (meta != "") extra = meta
-          else if (type == "adr" && status != "accepted") extra = status
           if (sys != "") extra = (extra != "" ? extra " · " sys : sys)
           if (extra != "") disp = disp " " dim "(" extra ")" reset
         }
@@ -435,12 +433,6 @@ cmd_preview() {
           if ($items | length) > 0 then
             "\n## \($title)\n\n" + ($items | to_entries | map("\(.key + 1). " + .value) | join("\n")) + "\n"
           else "" end;
-        def sources_section:
-          if ((.sources // []) | length) > 0 then
-            "\n## Sources\n\n" +
-            ((.sources // []) | map("- " + .url + (if (.note // "") != "" then " — " + (.note | safe_md) else "" end)) | join("\n")) + "\n"
-          else "" end;
-
         if .type == "issue" then
           "# " + (.title | safe_md) + "\n\n" +
           meta_line([
@@ -478,8 +470,7 @@ cmd_preview() {
           "# " + (.name | safe_md) + "\n\n" +
           meta_line([
             "`\(.id)`",
-            "**term**",
-            (if (.system // "") != "" then "system: `\(.system)`" else null end)
+            "**term**"
           ]) + "\n\n---\n\n" +
           (.definition | safe_md) + "\n" +
           bullet_section("Avoid"; ((.avoid // []) | map("`\(.)`")))
@@ -489,21 +480,10 @@ cmd_preview() {
           meta_line([
             "`\(.id)`",
             "**adr**",
-            "**\(.effective_status // .status)**",
-            (if (.system // "") != "" then "system: `\(.system)`" else null end),
-            (if (.accepted_at // "") != "" then "accepted: " + (.accepted_at | split("T")[0]) else null end)
-          ]) + "\n" +
-          (
-            [
-              (if ((.supersedes // []) | length) > 0 then "**Supersedes:** " + ((.supersedes // []) | map("`\(.)`") | join(", ")) else null end),
-              (if ((.superseded_by // []) | length) > 0 then "**Superseded by:** " + ((.superseded_by // []) | map("`\(.)`") | join(", ")) else null end)
-            ] | map(select(. != null)) | if length > 0 then "\n" + join("  ·  ") + "\n" else "" end
-          ) +
-          "\n---\n\n## Decision\n\n" + (.decision | safe_md) + "\n" +
-          bullet_section("Options Considered"; ((.options // []) | map("**\(.name | safe_md):** " + (.rationale | safe_md)))) +
-          bullet_section("Consequences"; ((.consequences // []) | map(safe_md))) +
-          sources_section +
-          (if (.seal // "") != "" then "\n---\n\n**Seal:** `\(.seal)`\n" else "" end)
+            "systems: " + (.systems | map("`\(.)`") | join(", "))
+          ]) + "\n\n---\n\n" + (.decision | safe_md) + "\n" +
+          bullet_section("Considered Options"; ((.options // []) | map("**\(.name | safe_md):** " + (.rationale | safe_md)))) +
+          bullet_section("Consequences"; ((.consequences // []) | map(safe_md)))
 
         elif .type == "req" then
           "# " + (.title | safe_md) + "\n\n" +
@@ -549,13 +529,7 @@ cmd_file_context() {
 
 cmd_edit() {
   id=${1:-}
-  type=${2:-}
-  status=${3:-}
   [ -n "$id" ] || exit 0
-  if [ "$type" = "adr" ] && [ "$status" = "accepted" ]; then
-    cmd_preview "$id" | ${PAGER:-less -R}
-    return
-  fi
   keel edit "$id" || {
     printf '\nPress Enter to return...' >&2
     IFS= read -r _ || true
@@ -760,7 +734,7 @@ cmd_list "$initial_mode" | fzf \
   --bind "alt-7:execute-silent(printf affected > \"$state_file\")+unbind(change)+enable-search+change-prompt(affected > )+reload(\"$SELF\" --_list affected)" \
   --bind "alt-8:execute(\"$SELF\" --_files)" \
   --bind "alt-s:execute-silent(printf search > \"$state_file\")+rebind(change)+disable-search+change-prompt(fts5 > )+reload(\"$SELF\" --_list search {q})" \
-  --bind "enter:execute(\"$SELF\" --_at {9} --_edit {1} {2} {3})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
+  --bind "enter:execute(\"$SELF\" --_at {9} --_edit {1})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
   --bind "alt-x:execute-silent(\"$SELF\" --_at {9} --_claim {1} {2} {3})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
   --bind "alt-t:execute(\"$SELF\" --_at {9} --_triage {1} {2})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
   --bind "alt-n:execute(\"$SELF\" --_new)+reload(\"$SELF\" --_reload \"$state_file\" {q})" \

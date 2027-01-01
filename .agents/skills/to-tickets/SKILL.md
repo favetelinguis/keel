@@ -16,7 +16,7 @@ Work from the conversation and the full source spec. If the user passes a Keel *
 
 ### 2. Explore the codebase (optional)
 
-If you have not already explored the codebase, do so to understand the current state of the code. Use canonical **Terms** from `keel list --type term --tsv` and respect accepted **ADRs** (`keel list --type adr --tsv`).
+If you have not already explored the codebase, do so to understand the current state of the code. Use canonical **Terms** from `keel list --type term --tsv` and respect current **ADRs** (`keel list --type adr --tsv`).
 
 Look for opportunities to prefactor the code to make the implementation easier. "Make the change easy, then make the easy change."
 

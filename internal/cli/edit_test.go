@@ -43,11 +43,11 @@ func TestEditHappyPathAllEntities(t *testing.T) {
 	assertExitCode(t, issueRes, 0)
 	issueID := extractCreatedID(t, issueRes.Stdout, "ISS")
 
-	adrRes := execCLI(t, dir, "new", "adr", "Original ADR title", "-d", "Original decision rationale.")
+	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
+	adrRes := execCLI(t, dir, "new", "adr", "--system", "ledger-core", "Original ADR title", "-d", "Original decision rationale.")
 	assertExitCode(t, adrRes, 0)
 	adrID := extractCreatedID(t, adrRes.Stdout, "adr")
 
-	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
 	reqRes := execCLI(t, dir, "new", "req", "--system", "ledger-core", "Original req title", "--summary", "Original summary.")
 	assertExitCode(t, reqRes, 0)
 	reqID := extractCreatedID(t, reqRes.Stdout, "req")
@@ -73,7 +73,7 @@ func TestEditHappyPathAllEntities(t *testing.T) {
 			wantInOut: "Updated issue title",
 		},
 		{
-			name:      "draft adr",
+			name:      "adr",
 			id:        adrID,
 			sedExpr:   `s/Original decision rationale\./Updated decision rationale./g`,
 			wantInOut: "Updated decision rationale.",
@@ -101,31 +101,6 @@ func TestEditHappyPathAllEntities(t *testing.T) {
 				t.Fatalf("expected %q in show output, got:\n%s", tc.wantInOut, showRes.Stdout)
 			}
 		})
-	}
-}
-
-func TestEditRefusesAcceptedADRUpfront(t *testing.T) {
-	dir := initGitRepo(t)
-	assertExitCode(t, execCLI(t, dir, "init"), 0)
-
-	adrRes := execCLI(t, dir, "new", "adr", "Immutable Decision", "-d", "We choose pure Go.")
-	assertExitCode(t, adrRes, 0)
-	adrID := extractCreatedID(t, adrRes.Stdout, "adr")
-
-	assertExitCode(t, execCLI(t, dir, "update", adrID, "--accept"), 0)
-
-	scriptDir := t.TempDir()
-	marker := filepath.Join(scriptDir, "editor-was-called")
-	editor := writeFakeEditor(t, scriptDir, "marker.sh", `touch "`+marker+`"`)
-	env := append(os.Environ(), "EDITOR="+editor)
-
-	res := execCLIWithEnv(t, dir, env, "edit", adrID)
-	assertExitCode(t, res, 1)
-	if !strings.Contains(res.Stderr, "supersedes") {
-		t.Fatalf("expected supersedes hint in stderr, got:\n%s", res.Stderr)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("expected $EDITOR not to be invoked for accepted ADR")
 	}
 }
 
@@ -235,7 +210,7 @@ func TestNewEditAllEntities(t *testing.T) {
 		{
 			entityType: "adr",
 			prefix:     "ADR",
-			sedExpr:    `s/Example Architectural Decision/Edited ADR Title/g`,
+			sedExpr:    `s/Short title of the decision/Edited ADR Title/g`,
 			wantInShow: "Edited ADR Title",
 		},
 		{
@@ -253,7 +228,7 @@ func TestNewEditAllEntities(t *testing.T) {
 			env := append(os.Environ(), "EDITOR="+editor)
 
 			args := []string{"new", tc.entityType, "--edit"}
-			if tc.entityType == "req" {
+			if tc.entityType == "req" || tc.entityType == "adr" {
 				args = append(args, "--system", "core")
 			}
 			res := execCLIWithEnv(t, dir, env, args...)
@@ -299,11 +274,11 @@ func TestFzfCompositionPrimitivesAllEntities(t *testing.T) {
 	assertExitCode(t, issueRes, 0)
 	issueID := extractCreatedID(t, issueRes.Stdout, "ISS")
 
-	adrRes := execCLI(t, dir, "new", "adr", "Use append-only ledger", "-d", "Ensures auditability.")
+	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
+	adrRes := execCLI(t, dir, "new", "adr", "--system", "ledger-core", "Use append-only ledger", "-d", "Ensures auditability.")
 	assertExitCode(t, adrRes, 0)
 	adrID := extractCreatedID(t, adrRes.Stdout, "ADR")
 
-	mustCLI(t, dir, "new", "system", "Ledger Core", "--summary", "Owns ledger records.")
 	reqRes := execCLI(t, dir, "new", "req", "--system", "ledger-core", "Ledger append flow", "--summary", "All writes append.")
 	assertExitCode(t, reqRes, 0)
 	reqID := extractCreatedID(t, reqRes.Stdout, "REQ")

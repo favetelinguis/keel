@@ -137,7 +137,7 @@ func checkSystemOverlap(tree RepoTree, active []loadedSystem, sev Severity, repo
 	}
 }
 
-// checkDeprecatedSystemRefs warns on live non-ADR records; ADRs are history.
+// checkDeprecatedSystemRefs warns on live records that name deprecated Systems.
 func checkDeprecatedSystemRefs(ls *loadedStore, bySlug map[string]model.System, report *Report) {
 	warn := func(id, path, slug string) {
 		if sys, ok := bySlug[slug]; ok && sys.Status == model.SystemStatusDeprecated {
@@ -156,6 +156,11 @@ func checkDeprecatedSystemRefs(ls *loadedStore, bySlug map[string]model.System, 
 			for _, slug := range l.issue.Systems {
 				warn(l.issue.ID, l.path, slug)
 			}
+		}
+	}
+	for _, l := range ls.adrs {
+		for _, slug := range l.adr.Systems {
+			warn(l.adr.ID, l.path, slug)
 		}
 	}
 	for _, l := range ls.reqs {

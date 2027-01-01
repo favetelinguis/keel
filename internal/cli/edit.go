@@ -54,7 +54,6 @@ func newEditCommand(opts Options) *cobra.Command {
 					ExpectedType: entityType,
 					ExpectedID:   row.ID,
 					Action:       "Updated",
-					Verb:         "edit",
 				})
 			})
 			if err != nil {
@@ -90,9 +89,6 @@ func loadCanonicalForEdit(st *store.Store, entityType model.EntityType, id strin
 		if err != nil {
 			return nil, err
 		}
-		if rec.Status == model.ADRStatusAccepted {
-			return nil, &store.AcceptedADRImmutableError{ID: rec.ID}
-		}
 		return model.MarshalCanonicalYAML(rec)
 	case model.TypeReq:
 		rec, err := st.LoadReq(id)
@@ -125,7 +121,6 @@ func runNewWithEditor(opts Options, entityType model.EntityType, starter []byte)
 		return applyRecordYAML(st, pol, opts.Clock().UTC().Truncate(time.Second), edited, applyYAMLOptions{
 			ExpectedType: entityType,
 			Action:       "Created",
-			Verb:         "edit",
 		})
 	})
 	if err != nil {

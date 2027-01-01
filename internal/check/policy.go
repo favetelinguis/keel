@@ -97,11 +97,7 @@ func checkGlossaryAvoid(ls *loadedStore, sev Severity, report *Report) {
 		scanTexts(iss.ID, li.path, texts)
 	}
 
-	// Draft ADRs only (skip accepted ADRs).
 	for _, la := range ls.adrs {
-		if la.adr.Status == model.ADRStatusAccepted {
-			continue
-		}
 		scanTexts(la.adr.ID, la.path, adrProseTexts(la.adr))
 	}
 
@@ -151,7 +147,7 @@ func checkUndefinedBoldTerms(ls *loadedStore, sev Severity, report *Report) {
 		}
 	}
 
-	// Scan term, system, req, and draft adr records.
+	// Scan term, system, req, and adr records.
 	for _, l := range ls.systems {
 		scanBold(l.system.ID, l.path, systemProseTexts(l.system))
 	}
@@ -162,9 +158,6 @@ func checkUndefinedBoldTerms(ls *loadedStore, sev Severity, report *Report) {
 		scanBold(lr.req.ID, lr.path, reqProseTexts(lr.req))
 	}
 	for _, la := range ls.adrs {
-		if la.adr.Status == model.ADRStatusAccepted {
-			continue
-		}
 		scanBold(la.adr.ID, la.path, adrProseTexts(la.adr))
 	}
 }
@@ -183,9 +176,6 @@ func adrProseTexts(a model.ADR) []string {
 		texts = append(texts, opt.Name, opt.Rationale)
 	}
 	texts = append(texts, a.Consequences...)
-	for _, src := range a.Sources {
-		texts = append(texts, src.Note)
-	}
 	return texts
 }
 

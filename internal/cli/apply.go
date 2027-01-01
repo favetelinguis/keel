@@ -48,7 +48,6 @@ func newApplyCommand(opts Options) *cobra.Command {
 			}
 
 			summary, err := applyRecordYAML(st, pol, opts.Clock().UTC().Truncate(time.Second), data, applyYAMLOptions{
-				Verb:            "apply",
 				AllowGenerateID: true,
 				ApplyDefaults:   true,
 				Rand:            opts.Rand,
@@ -69,7 +68,6 @@ type applyYAMLOptions struct {
 	ExpectedType    model.EntityType
 	ExpectedID      string
 	Action          string
-	Verb            string
 	AllowGenerateID bool
 	ApplyDefaults   bool
 	Rand            io.Reader
@@ -104,11 +102,6 @@ func applyRecordYAML(
 		if err != nil {
 			return "", err
 		}
-	}
-
-	verb := ao.Verb
-	if verb == "" {
-		verb = "apply"
 	}
 
 	resolveAction := func(existed bool) string {
@@ -204,8 +197,8 @@ func applyRecordYAML(
 			resolveAction(existed), iss.ID, iss.Title, st.RelPath(path), iss.ID), nil
 
 	case model.TypeADR:
-		var adr model.ADR
-		if err := yaml.Unmarshal(data, &adr); err != nil {
+		adr, err := store.DecodeADRYAML(data)
+		if err != nil {
 			return "", fmt.Errorf("parse adr YAML: %w", err)
 		}
 		if adr.ID == "" && ao.AllowGenerateID {
@@ -217,19 +210,10 @@ func applyRecordYAML(
 		}
 		existed := false
 		if existing, err := st.LoadADR(adr.ID); err == nil {
-			if existing.Status == model.ADRStatusAccepted {
-				return "", &store.AcceptedADRImmutableError{ID: adr.ID}
-			}
 			existed = true
 			if adr.CreatedAt.IsZero() {
 				adr.CreatedAt = existing.CreatedAt
 			}
-		}
-		if ao.ApplyDefaults && adr.Status == "" {
-			adr.Status = model.ADRStatusDraft
-		}
-		if adr.Status == model.ADRStatusAccepted {
-			return "", fmt.Errorf("cannot set status: accepted via %s; run `keel update %s --accept` to validate and seal the ADR", verb, adr.ID)
 		}
 		if adr.CreatedAt.IsZero() {
 			adr.CreatedAt = now
@@ -242,8 +226,8 @@ func applyRecordYAML(
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
-			resolveAction(existed), adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID), nil
+		return fmt.Sprintf("%s adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+			resolveAction(existed), adr.ID, adr.Title, st.RelPath(path), adr.ID), nil
 
 	case model.TypeReq:
 		req, err := store.DecodeReqYAML(data)

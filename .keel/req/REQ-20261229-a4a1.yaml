@@ -10,7 +10,7 @@ status: active
 summary: Verify that the canonical **Store** has valid records, resolved references, valid **System** topology, and consistent glossary usage.
 must:
   - Identify the offending record and give actionable diagnostics.
-  - Validate declared System paths against the working tree.
+  - Require every Requirement and ADR to name one or more distinct declared Systems.
   - Respect configured severities for policy lints.
 created_at: 2026-12-29T19:52:02Z
-updated_at: 2027-01-01T11:31:08Z
+updated_at: 2027-01-01T11:43:49Z

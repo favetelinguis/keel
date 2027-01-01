@@ -15,9 +15,6 @@ const (
 	// DirName is the name of the Git-tracked Store directory.
 	DirName = ".keel"
 
-	// ConfigFileName is the repository config file inside the Store.
-	ConfigFileName = "config.yaml"
-
 	// PolicyFileName is the repository policy file inside the Store.
 	PolicyFileName = "policy.yaml"
 
@@ -32,7 +29,7 @@ const defaultGitignore = `# Local ephemeral SQLite FTS5 Index (rebuilt automatic
 index.db*
 `
 
-// Init scaffolds the .keel/ Store directory with default config, policy, and .gitignore.
+// Init scaffolds the .keel/ Store directory with default policy and .gitignore.
 func Init(repoRoot string, force bool) error {
 	storeDir := filepath.Join(repoRoot, DirName)
 
@@ -48,9 +45,6 @@ func Init(repoRoot string, force bool) error {
 		return fmt.Errorf("create %s: %w", storeDir, err)
 	}
 
-	if err := writeYAMLFile(filepath.Join(storeDir, ConfigFileName), model.DefaultConfig()); err != nil {
-		return err
-	}
 	if err := writeYAMLFile(filepath.Join(storeDir, PolicyFileName), model.DefaultPolicy()); err != nil {
 		return err
 	}

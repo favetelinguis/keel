@@ -9,7 +9,6 @@ status: active
 summary: A **System** declares responsibility and directed contracts before code exists. Scope optionally identifies real repository paths.
 must:
   - Derive reverse used_by relationships from active Systems.
-  - Require each Requirement to name one or more distinct declared Systems.
   - Validate declared System scope against the working tree, excluding .git and .keel.
 created_at: 2026-12-30T07:54:14Z
-updated_at: 2027-01-01T11:31:08Z
+updated_at: 2027-01-01T11:43:49Z

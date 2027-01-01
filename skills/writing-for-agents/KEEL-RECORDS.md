@@ -6,7 +6,7 @@ The keel-specific branch of [`writing-for-agents`](SKILL.md): how its levers app
 
 ## Front-load sentence 1
 
-`keel context` compacts lower-ranked `req.summary` entries to a short prefix and collapses parent `adr.decision` entries to a single line. Put the core invariant or decision in the first sentence so compacted packets stay self-contained without opening the full record.
+`keel context` compacts lower-ranked `req.summary` entries to a short prefix and collapses `adr.decision` entries to a single line. Put the core invariant or decision in the first sentence so compacted packets stay self-contained without opening the full record.
 
 A `system.summary` names what the **System** owns; each `depends_on[].contract` names what the consumer relies on.
 

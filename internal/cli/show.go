@@ -153,36 +153,16 @@ func newShowCommand(opts Options) *cobra.Command {
 				if err != nil {
 					return failErr(opts, 1, err)
 				}
-				effectiveStatus := string(adr.Status)
-				if len(row.SupersededBy) > 0 {
-					effectiveStatus = "superseded"
-				}
 				if jsonOut {
-					type adrShowView struct {
-						model.ADR
-						EffectiveStatus string   `json:"effective_status"`
-						SupersededBy    []string `json:"superseded_by,omitempty"`
-					}
 					enc := json.NewEncoder(opts.Stdout)
 					enc.SetIndent("", "  ")
-					return enc.Encode(adrShowView{
-						ADR:             adr,
-						EffectiveStatus: effectiveStatus,
-						SupersededBy:    row.SupersededBy,
-					})
+					return enc.Encode(adr)
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(adr.ID), bold(adr.Title))
-				statusLine := string(adr.Status)
-				if len(row.SupersededBy) > 0 {
-					statusLine = fmt.Sprintf("%s (superseded by %s)", adr.Status, strings.Join(row.SupersededBy, ", "))
-				}
-				_, _ = fmt.Fprintf(opts.Stdout, "Status:       %s\n", statusLine)
-				if adr.System != "" {
-					_, _ = fmt.Fprintf(opts.Stdout, "System:       %s\n", adr.System)
-				}
+				_, _ = fmt.Fprintf(opts.Stdout, "Systems:      %s\n", strings.Join(adr.Systems, ", "))
 				_, _ = fmt.Fprintf(opts.Stdout, "Decision:     %s\n", adr.Decision)
 				if len(adr.Options) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "Options:\n")
+					_, _ = fmt.Fprintf(opts.Stdout, "Considered Options:\n")
 					for _, opt := range adr.Options {
 						_, _ = fmt.Fprintf(opts.Stdout, "  - %s: %s\n", opt.Name, opt.Rationale)
 					}
@@ -193,34 +173,7 @@ func newShowCommand(opts Options) *cobra.Command {
 						_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", c)
 					}
 				}
-				if len(adr.Supersedes) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "Supersedes:   %s\n", strings.Join(adr.Supersedes, ", "))
-				}
-				if len(row.SupersededBy) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "SupersededBy: %s\n", strings.Join(row.SupersededBy, ", "))
-				}
-				if len(adr.Sources) > 0 {
-					_, _ = fmt.Fprintf(opts.Stdout, "Sources:\n")
-					for _, s := range adr.Sources {
-						if s.Note != "" {
-							_, _ = fmt.Fprintf(opts.Stdout, "  - %s (%s)\n", s.URL, s.Note)
-						} else {
-							_, _ = fmt.Fprintf(opts.Stdout, "  - %s\n", s.URL)
-						}
-					}
-				}
-				if adr.AcceptedAt != nil && !adr.AcceptedAt.IsZero() {
-					_, _ = fmt.Fprintf(opts.Stdout, "AcceptedAt:   %s\n", adr.AcceptedAt.UTC().Format("2006-01-02T15:04:05Z"))
-				}
-				if adr.Seal != "" {
-					_, _ = fmt.Fprintf(opts.Stdout, "Seal:         %s\n", adr.Seal)
-				}
 				_, _ = fmt.Fprintf(opts.Stdout, "Path:         %s\n", row.YAMLPath)
-				if adr.Status == model.ADRStatusDraft {
-					_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel update %s --accept` when ready to seal this ADR.\n", adr.ID)
-				} else {
-					_, _ = fmt.Fprintf(opts.Stdout, "NEXT: run `keel list --type adr` to browse ADRs or `keel new adr --supersedes %s` to supersede.\n", adr.ID)
-				}
 				return nil
 
 			case string(model.TypeReq):

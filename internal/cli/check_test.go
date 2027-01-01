@@ -2,13 +2,9 @@ package cli_test
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/favetelinguis/keel/internal/model"
-	"github.com/favetelinguis/keel/internal/store"
 )
 
 func TestCheckStructuralIntegrity(t *testing.T) {
@@ -88,121 +84,8 @@ func TestCheckStructuralIntegrity(t *testing.T) {
 	})
 }
 
-func runGitOut(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
-		"GIT_AUTHOR_NAME=Test",
-		"GIT_AUTHOR_EMAIL=test@example.com",
-		"GIT_COMMITTER_NAME=Test",
-		"GIT_COMMITTER_EMAIL=test@example.com",
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v failed: %v\n%s", args, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
-func TestCheckADRImmutability(t *testing.T) {
-	t.Run("layer 1 catches manual edit to accepted ADR without git commits", func(t *testing.T) {
-		dir := initGitRepo(t)
-		assertExitCode(t, execCLI(t, dir, "init"), 0)
-
-		res := execCLI(t, dir, "new", "adr", "Use SQLite", "--decision", "Use pure-Go SQLite.")
-		assertExitCode(t, res, 0)
-		adrID := extractID(t, res.Stdout, "ADR-")
-		assertExitCode(t, execCLI(t, dir, "update", adrID, "--accept"), 0)
-
-		// Valid accepted ADR passes on zero-commit repo (Layer 2 gracefully skipped).
-		assertExitCode(t, execCLI(t, dir, "check"), 0)
-
-		// Manually tamper with decision without updating seal.
-		adrPath := filepath.Join(dir, ".keel", "adr", adrID+".yaml")
-		data, err := os.ReadFile(adrPath)
-		assertNoError(t, err)
-		tampered := strings.Replace(string(data), "Use pure-Go SQLite.", "Use Postgres instead.", 1)
-		assertNoError(t, os.WriteFile(adrPath, []byte(tampered), 0o644))
-
-		chk := execCLI(t, dir, "check")
-		assertExitCode(t, chk, 1)
-		if !strings.Contains(chk.Stderr, "seal") || !strings.Contains(chk.Stderr, adrID) {
-			t.Fatalf("expected layer 1 seal error for %s, got:\n%s", adrID, chk.Stderr)
-		}
-	})
-
-	t.Run("layer 2 catches re-sealing and deletion across branches and on default branch", func(t *testing.T) {
-		dir := initGitRepo(t)
-		runGitOut(t, dir, "checkout", "-b", "main")
-		assertExitCode(t, execCLI(t, dir, "init"), 0)
-
-		res := execCLI(t, dir, "new", "adr", "Use Canonical YAML", "--decision", "Store records as YAML.")
-		assertExitCode(t, res, 0)
-		adrID := extractID(t, res.Stdout, "ADR-")
-		assertExitCode(t, execCLI(t, dir, "update", adrID, "--accept"), 0)
-		adrPath := filepath.Join(dir, ".keel", "adr", adrID+".yaml")
-
-		runGitOut(t, dir, "add", ".")
-		runGitOut(t, dir, "commit", "-m", "initial commit with accepted ADR")
-		baseCommit := runGitOut(t, dir, "rev-parse", "HEAD")
-
-		// Clean on main passes.
-		assertExitCode(t, execCLI(t, dir, "check"), 0)
-
-		// Helper to tamper + re-seal the accepted ADR (bypasses Layer 1, caught by Layer 2).
-		resealADR := func(newDecision string) {
-			adr, err := store.LoadADRFile(adrPath)
-			assertNoError(t, err)
-			adr.Decision = newDecision
-			newSeal, err := adr.ComputeSeal()
-			assertNoError(t, err)
-			adr.Seal = newSeal
-			raw, err := model.MarshalCanonicalYAML(adr)
-			assertNoError(t, err)
-			assertNoError(t, os.WriteFile(adrPath, raw, 0o644))
-		}
-
-		// On main, uncommitted re-seal is caught against HEAD.
-		resealADR("Store records as JSON.")
-		chkMain := execCLI(t, dir, "check")
-		assertExitCode(t, chkMain, 1)
-		if !strings.Contains(chkMain.Stderr, adrID) {
-			t.Fatalf("expected layer 2 error on main for %s, got:\n%s", adrID, chkMain.Stderr)
-		}
-
-		// Restore on main, switch to feature branch, commit re-sealed ADR.
-		runGitOut(t, dir, "checkout", "--", ".")
-		runGitOut(t, dir, "checkout", "-b", "feat/tamper")
-		resealADR("Store records as TOML.")
-		runGitOut(t, dir, "add", ".")
-		runGitOut(t, dir, "commit", "-m", "tamper and reseal ADR")
-
-		// Default base on branch is merge-base(HEAD, main) -> catches committed re-seal.
-		chkBranch := execCLI(t, dir, "check")
-		assertExitCode(t, chkBranch, 1)
-		if !strings.Contains(chkBranch.Stderr, adrID) {
-			t.Fatalf("expected layer 2 error on branch for %s, got:\n%s", adrID, chkBranch.Stderr)
-		}
-
-		// Explicit --base <ref> also catches it.
-		chkBase := execCLI(t, dir, "check", "--base", baseCommit)
-		assertExitCode(t, chkBase, 1)
-
-		// Deleting previously accepted ADR on branch is caught.
-		assertNoError(t, os.Remove(adrPath))
-		runGitOut(t, dir, "add", ".")
-		runGitOut(t, dir, "commit", "-m", "delete accepted ADR")
-		chkDel := execCLI(t, dir, "check")
-		assertExitCode(t, chkDel, 1)
-		if !strings.Contains(chkDel.Stderr, adrID) || !strings.Contains(strings.ToLower(chkDel.Stderr), "delet") {
-			t.Fatalf("expected layer 2 deletion error for %s, got:\n%s", adrID, chkDel.Stderr)
-		}
-	})
-}
-
 func TestCheckPolicyLints(t *testing.T) {
-	t.Run("glossary_avoid flags mutable records, skips term.avoid, accepted ADRs, and source code", func(t *testing.T) {
+	t.Run("glossary_avoid flags current ADRs and Issues, skips term.avoid and source code", func(t *testing.T) {
 		dir := initGitRepo(t)
 		assertExitCode(t, execCLI(t, dir, "init"), 0)
 
@@ -212,19 +95,17 @@ func TestCheckPolicyLints(t *testing.T) {
 		// Source code containing "journal" must NOT be flagged.
 		assertNoError(t, os.WriteFile(filepath.Join(dir, "journal.go"), []byte("package main\n// journal comment\nfunc journal() {}\n"), 0o644))
 
-		// Accepted ADR containing "journal" must NOT be flagged.
-		rADR := execCLI(t, dir, "new", "adr", "Legacy Journal", "--decision", "Historical journal note.")
-		assertExitCode(t, rADR, 0)
-		adrID := extractID(t, rADR.Stdout, "ADR-")
-		assertExitCode(t, execCLI(t, dir, "update", adrID, "--accept"), 0)
-
-		// Clean so far (term.avoid[], accepted ADR, and source code all skipped).
+		// Source code and term.avoid are not lint targets.
 		assertExitCode(t, execCLI(t, dir, "check"), 0)
+
+		declareSystems(t, dir, "ledger")
+		adrID := extractID(t, mustCLI(t, dir, "new", "adr", "Journal choice", "--system", "ledger", "--decision", "Historical journal note."), "ADR-")
 
 		// Mutable issue using avoided synonym "journal" MUST be flagged (default: error).
 		assertExitCode(t, execCLI(t, dir, "new", "issue", "Refactor journal writer", "--kind", "task"), 0)
 		res := execCLI(t, dir, "check")
 		assertExitCode(t, res, 1)
+		assertContains(t, res.Stderr, adrID, "ISS-")
 		if !strings.Contains(res.Stderr, "glossary_avoid") || !strings.Contains(res.Stderr, "journal") {
 			t.Fatalf("expected glossary_avoid error for 'journal', got:\n%s", res.Stderr)
 		}
@@ -235,8 +116,9 @@ func TestCheckPolicyLints(t *testing.T) {
 		assertExitCode(t, execCLI(t, dir, "init"), 0)
 
 		assertExitCode(t, execCLI(t, dir, "new", "term", "Ledger", "--definition", "Canonical store."), 0)
-		// Draft ADR referencing known **Ledger** and unknown **GhostTerm**.
-		assertExitCode(t, execCLI(t, dir, "new", "adr", "Draft Decision", "--decision", "Uses **Ledger** and **GhostTerm**."), 0)
+		declareSystems(t, dir, "ledger")
+		// ADR referencing known **Ledger** and unknown **GhostTerm**.
+		assertExitCode(t, execCLI(t, dir, "new", "adr", "Ledger decision", "--system", "ledger", "--decision", "Uses **Ledger** and **GhostTerm**."), 0)
 
 		// Default: warn -> exit 0, warns on GhostTerm, not on Ledger.
 		resWarn := execCLI(t, dir, "check")

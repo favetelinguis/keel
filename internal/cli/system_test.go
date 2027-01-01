@@ -305,14 +305,10 @@ func TestSystemCheck(t *testing.T) {
 		mustCLI(t, repo, "new", "issue", "Old task", "--system", "old")
 		out := mustCLI(t, repo, "new", "adr", "Old choice", "--decision", "d", "--system", "old")
 		adrID := regexp.MustCompile(`ADR-\d{8}-[0-9a-f]{4}`).FindString(out)
-		mustCLI(t, repo, "update", adrID, "--accept")
 		mustCLI(t, repo, "update", "old", "--status", "deprecated")
 		res := execCLI(t, repo, "check")
 		assertExitCode(t, res, 0)
-		assertContains(t, res.Stderr, "deprecated_system_ref", "ISS-")
-		if strings.Contains(res.Stderr, adrID) {
-			t.Fatalf("sealed ADR must stay clean:\n%s", res.Stderr)
-		}
+		assertContains(t, res.Stderr, "deprecated_system_ref", "ISS-", adrID)
 	})
 
 	t.Run("lints scan system prose", func(t *testing.T) {

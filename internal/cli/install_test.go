@@ -233,8 +233,8 @@ func TestInitWithInstallFlagInstallsSkillsAndAgentsMD(t *testing.T) {
 	res := execCLI(t, dir, "init", "--install")
 	assertExitCode(t, res, 0)
 
-	if _, err := os.Stat(filepath.Join(dir, ".keel", "config.yaml")); err != nil {
-		t.Fatalf("expected .keel/config.yaml: %v", err)
+	if _, err := os.Stat(filepath.Join(dir, ".keel", "policy.yaml")); err != nil {
+		t.Fatalf("expected .keel/policy.yaml: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".agents", "skills", "ask-keel", "SKILL.md")); err != nil {
 		t.Fatalf("expected embedded skills installed by init --install: %v", err)

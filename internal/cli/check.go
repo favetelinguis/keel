@@ -12,14 +12,11 @@ import (
 )
 
 func newCheckCommand(opts Options) *cobra.Command {
-	var (
-		baseRef string
-		jsonOut bool
-	)
+	var jsonOut bool
 
 	cmd := &cobra.Command{
 		Use:   "check",
-		Short: "Verify store integrity, ADR immutability, System topology, and policy lints",
+		Short: "Verify Store integrity, System topology, and policy lints",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			st, err := store.Open(opts.WorkDir)
@@ -27,7 +24,7 @@ func newCheckCommand(opts Options) *cobra.Command {
 				return failErr(opts, 1, err)
 			}
 
-			report, err := check.Run(st, check.Options{BaseRef: baseRef})
+			report, err := check.Run(st)
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
@@ -77,7 +74,6 @@ func newCheckCommand(opts Options) *cobra.Command {
 		},
 	}
 
-	cmd.Flags().StringVar(&baseRef, "base", "", "git base ref for Layer 2 ADR immutability check")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON report")
 	return cmd
 }

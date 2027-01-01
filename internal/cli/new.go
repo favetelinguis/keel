@@ -244,18 +244,16 @@ func newNewTermCommand(opts Options) *cobra.Command {
 func newNewADRCommand(opts Options) *cobra.Command {
 	var (
 		decision     string
-		system       string
+		members      []string
 		options      []string
 		consequences []string
-		supersedes   []string
-		sources      []string
 		template     bool
 		editFlag     bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "adr [title]",
-		Short: "Create a new draft Architectural Decision Record (ADR)",
+		Short: "Create an Architectural Decision Record (ADR)",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
@@ -265,25 +263,16 @@ func newNewADRCommand(opts Options) *cobra.Command {
 				if err != nil {
 					return failErr(opts, 1, err)
 				}
-				sampleTitle := "Example Architectural Decision"
+				sampleTitle := "Short title of the decision"
 				if len(args) > 0 && strings.TrimSpace(args[0]) != "" {
 					sampleTitle = strings.TrimSpace(args[0])
 				}
 				sample := model.ADR{
-					ID:       id,
-					Type:     string(model.TypeADR),
-					Title:    sampleTitle,
-					Status:   model.ADRStatusDraft,
-					System:   system,
-					Decision: "Concise decision rationale (<=1200 chars).",
-					Options: []model.ADROption{
-						{Name: "Alternative A", Rationale: "Why this option was rejected or chosen."},
-					},
-					Consequences: []string{"Key trade-off or operational consequence."},
-					Supersedes:   []string{},
-					Sources: []model.Source{
-						{URL: "https://example.com/reference", Note: "Supporting reference"},
-					},
+					ID:        id,
+					Type:      string(model.TypeADR),
+					Title:     sampleTitle,
+					Systems:   model.SystemMembership(append([]string{}, members...)),
+					Decision:  "1-3 sentences: what's the context, what did we decide, and why.",
 					CreatedAt: now,
 					UpdatedAt: now,
 				}
@@ -306,11 +295,6 @@ func newNewADRCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 2, err)
 			}
-			parsedSources, err := parseSources(sources)
-			if err != nil {
-				return failErr(opts, 2, err)
-			}
-
 			st, err := store.Open(opts.WorkDir)
 			if err != nil {
 				return failErr(opts, 1, err)
@@ -329,13 +313,10 @@ func newNewADRCommand(opts Options) *cobra.Command {
 				ID:           id,
 				Type:         string(model.TypeADR),
 				Title:        strings.TrimSpace(args[0]),
-				Status:       model.ADRStatusDraft,
-				System:       strings.TrimSpace(system),
+				Systems:      members,
 				Decision:     strings.TrimSpace(decision),
 				Options:      parsedOpts,
 				Consequences: cleanStrings(consequences),
-				Supersedes:   cleanStrings(supersedes),
-				Sources:      parsedSources,
 				CreatedAt:    now,
 				UpdatedAt:    now,
 			}
@@ -348,18 +329,16 @@ func newNewADRCommand(opts Options) *cobra.Command {
 				return failErr(opts, 1, err)
 			}
 
-			_, _ = fmt.Fprintf(opts.Stdout, "Created adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect or `keel update %s --accept` when ready to seal.\n",
-				adr.ID, adr.Title, st.RelPath(path), adr.ID, adr.ID)
+			_, _ = fmt.Fprintf(opts.Stdout, "Created adr %s (%s) at %s\nNEXT: run `keel show %s` to inspect.\n",
+				adr.ID, adr.Title, st.RelPath(path), adr.ID)
 			return nil
 		},
 	}
 
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "concise decision rationale (<=1200 chars)")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
+	cmd.Flags().StringArrayVar(&members, "system", nil, "declared System slug (required; repeatable)")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "considered option in 'name:rationale' format (repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "consequence of the decision (repeatable)")
-	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "superseded ADR ID(s) (repeatable or comma-separated)")
-	cmd.Flags().StringArrayVar(&sources, "source", nil, "inline source in 'url' or 'url|note' format (repeatable)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter ADR YAML document to stdout without writing")
 	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter ADR YAML template in $EDITOR and validate on save")
 	return cmd
@@ -375,22 +354,6 @@ func parseADROptions(raw []string) ([]model.ADROption, error) {
 		out = append(out, model.ADROption{
 			Name:      strings.TrimSpace(name),
 			Rationale: strings.TrimSpace(rationale),
-		})
-	}
-	return out, nil
-}
-
-func parseSources(raw []string) ([]model.Source, error) {
-	var out []model.Source
-	for _, item := range raw {
-		url, note, _ := strings.Cut(item, "|")
-		url = strings.TrimSpace(url)
-		if url == "" {
-			return nil, fmt.Errorf("invalid --source %q: URL is required", item)
-		}
-		out = append(out, model.Source{
-			URL:  url,
-			Note: strings.TrimSpace(note),
 		})
 	}
 	return out, nil
