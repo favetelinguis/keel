@@ -100,7 +100,7 @@ acceptance_criteria:
   - text: 'Automated: adding and moving real paths changes --for, --diff/--base and affected results after only System scope edits; tests assert unchanged Requirement and ADR YAML and no match on the old path after the move.'
     done: true
   - text: 'Automated: staged System-summary-only, shared record, global Term, deletion and mixed diffs identify changed knowledge separately from code impact. Tests verify associated Systems, no fabricated Term ownership, and nonempty relevant diff context for a System-only change.'
-    done: false
+    done: true
   - text: 'Automated: repeated simultaneous context, list and search subprocesses on cold and warm disposable stores all exit zero with expected results, no busy/I/O failures and unchanged canonical records. A missing or obsolete Index rebuilds without manual sync.'
     done: true
   - text: 'Automated: installation tests and a repeated go run ./cmd/keel install --force show embedded/installed parity, valid current command examples, preserved surrounding steering text and no dependency on --review or the removed authoring workflow.'
@@ -127,5 +127,8 @@ comments:
   - author: epic-coordinator
     body: Planning repo, context assembly and relocation verified in ISS-20270101-4f43.
     created_at: 2027-01-01T11:56:13Z
+  - author: epic-coordinator
+    body: Knowledge-only and mixed impact across tracked diff modes verified in ISS-20270101-3fe8.
+    created_at: 2027-01-01T12:08:40Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T11:56:13Z
+updated_at: 2027-01-01T12:08:40Z

@@ -2,7 +2,7 @@ id: ISS-20270101-3fe8
 type: issue
 kind: task
 title: Report knowledge changes separately from implementation impact
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -20,10 +20,16 @@ description: |
   Closes story 13 and AC 10 (knowledge-only and mixed impact).
 acceptance_criteria:
   - text: From a committed fixture, put only a System summary edit in the Git staging area. CLI tests show the changed record and System in affected and relevant nonempty context --diff, without claiming an implementation edit.
-    done: false
+    done: true
   - text: Tests cover tracked additions, unstaged changes, membership changes and deletions of shared knowledge, including an ADR removed from the current Store. Verify correct associations, no duplicate records and no invented ownership for global Terms.
-    done: false
+    done: true
   - text: Mixed diffs and explicit --base tests distinguish code impact, downstream dependents and changed knowledge across supported human, JSON and TSV views. Record passing mise run check.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of a715d6f and 795750f verified staged System-only context, shared record and membership changes, deleted ADRs and global Terms, mixed views, and both sides of cross-boundary renames under either Git rename setting. Rebuilt check, affected and mise run check passed.
+    created_at: 2027-01-01T12:08:39Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T12:08:40Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:56:14Z
+updated_at: 2027-01-01T12:08:40Z
