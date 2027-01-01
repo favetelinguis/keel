@@ -36,7 +36,7 @@ When domain relationships are being discussed, stress-test them with specific sc
 
 ### Cross-reference with code
 
-When the user states how something works, check whether the code agrees. If you find a contradiction, surface it: "Your code cancels entire Orders, but you just said partial cancellation is possible. Which is right?"
+Check existing behavior against the code. When it differs from the intended behavior, clarify whether the difference is an implementation gap, a design change, or a misunderstanding. Record the agreed intent even when implementation follows later.
 
 ### Record Terms inline
 

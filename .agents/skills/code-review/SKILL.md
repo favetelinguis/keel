@@ -63,13 +63,14 @@ Issue both sub-agent calls together, in the foreground, and aggregate the report
 
 - Both diff commands and the commit list.
 - The `keel` diff **Context Packet**, `keel affected` output, and any `keel show` output from step 3, **plus the smell baseline from step 3** pasted in full (the sub-agent has no other access to it).
-- The brief: "Report, per file/hunk where relevant: (a) every place the diff violates a `keel` **Requirement**, **ADR**, or documented standard—cite the entity ID and rule; (b) **knowledge drift**: stale **System** paths, **Requirements** that no longer match intended behavior, and **ADRs** whose rationale has been replaced; and (c) any baseline smell you spot—name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches and stale records can be hard, baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
+- The scope: "Review the change, not the backlog. Requirements express binding design intent, not a claim of completed implementation. An existing or deliberately deferred gap is not a Standards finding by itself. The Spec review checks what this change promised to deliver."
+- The brief: "Report, per file/hunk where relevant: (a) changes that introduce or worsen a violation of a `keel` **Requirement**, **ADR**, or documented standard, or prevent fulfilling the agreed design—cite the entity ID and rule; (b) **knowledge drift**: stale **System** paths, **Requirements** that no longer match intended behavior, and **ADRs** whose rationale has been replaced; and (c) any baseline smell you spot—name it and quote the hunk. Distinguish hard violations from judgement calls: documented-standard breaches and stale records can be hard, baseline smells are always judgement calls, and a documented repo standard overrides the baseline. Skip anything tooling enforces. Under 400 words."
 
 **Spec sub-agent prompt** should include:
 
 - Both diff commands and the commit list.
 - The path or fetched contents of the spec.
-- The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
+- The brief: "Assess completeness against the reviewed Issue or spec. For an individual slice, use its scope and acceptance criteria, not the entire parent epic. Report: (a) promised outcomes that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 
 If the spec is missing, skip the Spec sub-agent and note this in the final report.
 

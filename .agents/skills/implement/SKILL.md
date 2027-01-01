@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-1. For a referenced **Issue**, fetch it with `keel show <id>` and load `keel context --issue <id>` (if any **Requirement** is omitted, raise `--budget` or run `keel show <req-id>` before editing). If the reference is ambiguous, ask. Follow [Issue lifecycle](ISSUE-LIFECYCLE.md): confirm the worktree and commit the claim before coding. If working as a delegated `/implement-spec` implementer, verify the coordinator’s claim and leave Issue updates to the coordinator.
+1. For a referenced **Issue**, fetch it with `keel show <id>` and load `keel context --issue <id>` (if any **Requirement** is omitted, raise `--budget` or run `keel show <req-id>` before editing). If the reference is ambiguous, ask. Use **Requirements** to guide the design and the **Issue** to set delivery scope. Respect the broader design without expanding the slice to fulfill every applicable Requirement. Follow [Issue lifecycle](ISSUE-LIFECYCLE.md): confirm the worktree and commit the claim before coding. If working as a delegated `/implement-spec` implementer, verify the coordinator’s claim and leave Issue updates to the coordinator.
 
 2. Call the Skill tool with `tdd` at the pre-agreed seams. Work in vertical slices: run each test **red** before writing the minimal implementation to turn it green.
 
