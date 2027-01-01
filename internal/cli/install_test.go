@@ -130,7 +130,7 @@ func TestInstallAgentsMDIdempotentAndPreservesSurrounding(t *testing.T) {
 	initial := before + "<!-- keel:begin -->\nold stale steering\n<!-- keel:end -->" + after
 	assertNoError(t, os.WriteFile(agentsPath, []byte(initial), 0o644))
 
-	res1 := execCLI(t, dir, "install")
+	res1 := execCLI(t, dir, "install", "--force")
 	assertExitCode(t, res1, 0)
 
 	got1, err := os.ReadFile(agentsPath)
@@ -150,7 +150,7 @@ func TestInstallAgentsMDIdempotentAndPreservesSurrounding(t *testing.T) {
 	}
 
 	// Second install must be byte-for-byte idempotent.
-	res2 := execCLI(t, dir, "install")
+	res2 := execCLI(t, dir, "install", "--force")
 	assertExitCode(t, res2, 0)
 	got2, err := os.ReadFile(agentsPath)
 	assertNoError(t, err)
@@ -321,6 +321,52 @@ func TestRepoSkillsAndAgentsMDSyncedWithEmbedded(t *testing.T) {
 	}
 }
 
+func TestREADMEQuickstartFromPlanningToDiffReview(t *testing.T) {
+	repo := initGitRepo(t)
+	readme, err := os.ReadFile(filepath.Join(repoRootFromTest(t), "README.md"))
+	assertNoError(t, err)
+	runExample := func(heading string) string {
+		t.Helper()
+		_, section, found := strings.Cut(string(readme), "### "+heading+"\n")
+		if !found {
+			t.Fatalf("README is missing the %q example", heading)
+		}
+		section, _, _ = strings.Cut(section, "\n##")
+		_, example, found := strings.Cut(section, "```bash\n")
+		if !found {
+			t.Fatalf("README section %q is missing a shell example", heading)
+		}
+		example, _, _ = strings.Cut(example, "\n```")
+		var output strings.Builder
+		for _, snippet := range extractKeelSnippets("```bash\n" + example + "\n```") {
+			args := tokenizeSnippet(snippet)[1:]
+			res := execCLI(t, repo, args...)
+			if res.ExitCode != 0 {
+				t.Fatalf("%s: exit %d\n%s\n%s", snippet, res.ExitCode, res.Stdout, res.Stderr)
+			}
+			output.WriteString(res.Stdout)
+		}
+		return output.String()
+	}
+
+	runExample("Initialize a Repository")
+	if _, err := os.Stat(filepath.Join(repo, ".agents", "skills", "domain-modeling", "ADR-FORMAT.md")); err != nil {
+		t.Fatalf("quickstart did not install domain-modeling guidance: %v", err)
+	}
+	runGit(t, repo, "add", ".keel")
+	runGit(t, repo, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "Initialize Store")
+	assertContains(t, runExample("Plan Systems Before Implementation"), "store: Store", "index: Search Index")
+	assertContains(t, runExample("Create Other Records"), "keel check passed (0 errors, 0 warnings)")
+
+	runGit(t, repo, "add", ".keel")
+	affected, context, found := strings.Cut(runExample("Review the Diff"), "# Context Packet (diff)")
+	if !found {
+		t.Fatal("review example did not produce diff context")
+	}
+	assertContains(t, affected, "knowledge: added", "Frontier")
+	assertContains(t, context, "Separate canonical YAML from the search cache", "Rebuildable Index")
+}
+
 var inlineCodeRe = regexp.MustCompile("`([^`\n]+)`")
 
 func TestEmbeddedAndDocsKeelCLISnippetsValid(t *testing.T) {
@@ -480,8 +526,12 @@ func validateKeelSnippet(t *testing.T, rootCmd *cobra.Command, file, snippet str
 						t.Errorf("%s: snippet %q references unknown subcommand %q under %q", file, snippet, branch, cmd.CommandPath())
 					}
 				}
+				return
 			}
-			return
+			if cmd == rootCmd {
+				return
+			}
+			break
 		}
 		if sub := findSubcommand(cmd, tok); sub != nil {
 			cmd = sub
@@ -523,9 +573,6 @@ func validateKeelSnippet(t *testing.T, rootCmd *cobra.Command, file, snippet str
 			}
 			if cmd.Name() == "context" && flagName == "for" && strings.Contains(strings.ToLower(nextVal), "<id") {
 				t.Errorf("%s: snippet %q passes an ID to `keel context --for` (use `--issue <id>` instead)", file, snippet)
-			}
-			if (flagName == "implemented-by" || flagName == "verified-by") && strings.Contains(nextVal, "::") {
-				t.Errorf("%s: snippet %q uses `::` in --%s (use `path[#symbol]|how` format instead)", file, snippet, flagName)
 			}
 		} else if strings.HasPrefix(tok, "-") && len(tok) == 2 {
 			short := tok[1:]

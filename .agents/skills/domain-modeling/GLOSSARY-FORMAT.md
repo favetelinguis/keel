@@ -4,7 +4,7 @@ Domain terms and requirements live in `.keel/` as typed `term` and `req` records
 
 ## Terms
 
-Terms define shared vocabulary across the repository. Create one with:
+Terms define global vocabulary. Create one record per concept:
 
 ```bash
 keel new term "<Canonical Term>" --definition "<what it is>" --avoid "<synonym1>" --avoid "<synonym2>"
@@ -20,7 +20,7 @@ keel new term "<Canonical Term>" --definition "<what it is>" --avoid "<synonym1>
 ## Requirements
 
 ```bash
-keel new req "<title>" --system "<slug>" --summary "<binding rule>"
+keel new req "<title>" --system "<one-slug>" --system "<another-slug>" --summary "<binding rule>"
 ```
 
-Repeat `--system` for a shared rule. Add flow, must, or dont only when the summary is insufficient. Put delivery evidence in the **Issue** and file scope on the owning **System**.
+Name every applicable **System** on the rule. When updating membership, pass the full list. Add flow, must, or dont only when the summary is insufficient. Put delivery evidence in the **Issue** and file scope on the owning **System**.

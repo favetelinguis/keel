@@ -35,6 +35,6 @@ When recording a rejected enhancement:
 1. Post a comment explaining the durable reason (project scope/philosophy, technical constraints, or strategic trade-off — not temporary "too busy").
 2. Set triage state and close:
    ```bash
-   keel update <id> --triage wontfix --label enhancement
+   keel update <id> --triage wontfix --add-label enhancement
    keel close <id> --reason "Out of scope: <concise durable rationale>"
    ```

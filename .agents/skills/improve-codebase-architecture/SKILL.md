@@ -53,7 +53,7 @@ End the report with a **Top recommendation** section: which candidate you'd tack
 
 **Use `keel` **Terms** vocabulary for the domain, and the `/codebase-design` vocabulary for the architecture.** If `keel` defines a **Term** "Order," talk about "the Order intake module," not "the FooBarHandler," and not "the Order service."
 
-**ADR conflicts**: if a candidate contradicts an existing ADR, only surface it when the friction is real enough to warrant revisiting the ADR. Mark it clearly in the card (e.g. a warning callout: _"contradicts ADR-0007, but worth reopening because…"_). Don't list every theoretical refactor an ADR forbids.
+**ADR conflicts**: if a candidate contradicts an existing ADR, only surface it when the friction is real enough to warrant revisiting the ADR. Mark it clearly in the card (e.g. a warning callout: _"contradicts ADR-20261229-42ff, but worth revisiting because…"_). Don't list every theoretical refactor an ADR forbids.
 
 See [HTML-REPORT.md](HTML-REPORT.md) for the full HTML scaffold, diagram patterns, and styling guidance.
 
@@ -63,9 +63,6 @@ Do NOT propose interfaces yet. After the file is written, ask the user: "Which o
 
 Once the user picks a candidate, call the Skill tool twice, for "grilling" and "domain-modeling". Walk the decision tree with them: constraints, dependencies, the shape of the deepened module, what sits behind the seam, what tests survive.
 
-Side effects happen inline as decisions crystallize:
+Follow `domain-modeling` for inline vocabulary and end-of-discussion decisions. If rejecting a candidate reveals a consequential trade-off, apply the same three ADR criteria to the decision to keep the current design.
 
-- **Naming a deepened module after a concept not in `keel`?** Add the **Term** with `keel new term`.
-- **Sharpening a fuzzy term during the conversation?** Update the **Term** in `keel` right there (`keel edit <id>` or `keel apply`).
-- **User rejects the candidate with a load-bearing reason?** Offer an **ADR** (`keel new adr`), framed as: _"Want me to record this as an ADR so future architecture reviews don't re-suggest it?"_ Only offer when the reason would actually be needed by a future explorer to avoid re-suggesting the same thing; skip ephemeral reasons ("not worth it right now") and self-evident ones.
-- **Want to explore alternative interfaces for the deepened module?** Call the Skill tool with "codebase-design" and use its design-it-twice parallel sub-agent pattern.
+To explore alternative interfaces, use the `codebase-design` skill's design-it-twice pattern.

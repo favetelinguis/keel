@@ -10,7 +10,7 @@ Implement the work described by the user in the spec or tickets.
 
 2. Call the Skill tool with `tdd` at the pre-agreed seams. Work in vertical slices: run each test **red** before writing the minimal implementation to turn it green.
 
-3. As paths appear or move, update the owning **System**. Revise **Requirements** when intended behavior changes; keep acceptance evidence on the **Issue**. Run typechecking and single test files regularly, and the full test suite once before committing. Mutate `.keel/` records via `keel` (`keel new`, `keel update`, `keel apply`) rather than editing YAML files directly.
+3. As paths appear or move, update the owning **System**. Revise affected **Requirements** when intended behavior changes; keep acceptance evidence on the **Issue**. Use `keel affected` and `keel context --diff` to review knowledge drift alongside code. Run typechecking and single test files regularly, and the full test suite once before committing. Mutate `.keel/` records via `keel` (`keel new`, `keel update`, `keel apply`) rather than editing YAML files directly.
 
 4. Commit your work to the current branch, then call the Skill tool with `code-review` and commit any fixes on top.
 

@@ -31,7 +31,7 @@ The route most work travels. You have an idea and want it built.
 
    When the work goes up as a pull request, **`/pr`** shapes the body: the smallest visual that shows the change, before/after evidence that it works, and a one-way or two-way door call.
 
-4. **`/retro`** closes the loop. After a build, and especially one that went sideways, it looks back over the session and suggests changes to the agent's **environment**, not the code: navigation pointers, automated checks, `keel` requirements, skills, and tooling. Mechanical mistakes become deterministic checks; judgement calls become `keel` requirements or skills.
+4. **`/retro`** closes the loop. After a build, and especially one that went sideways, it looks back over the session and suggests changes to the agent's **environment**, not the code: navigation pointers, automated checks, `keel` requirements, skills, and tooling. Mechanical mistakes become deterministic checks; keep workflow judgement calls in skills and binding product rules in **Requirements**.
 
 ### Context hygiene
 

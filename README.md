@@ -12,7 +12,7 @@ Modern repositories — especially those developed with coding agents and parall
 
 1. **Markdown drift**: Glossaries (`GLOSSARY.md`), `docs/adr/`, `CODING_STANDARDS.md`, and `.out-of-scope/` silently rot. Historical decisions crowd out current rationale, standards point to deleted files, and terminology diverges across prose and code.
 2. **JSONL worktree conflicts**: Single-file JSONL issue trackers collide across parallel `wt` worktrees, produce unreadable multiline diffs, and force fragile `pre-start`/`post-merge` sync hooks to keep SQLite and JSONL aligned.
-3. **Scattered tools**: Work tracking, architectural decisions, domain vocabulary, review standards, and agent skills live in five disconnected places with no shared graph or verification gate.
+3. **Scattered tools**: Work tracking, architectural decisions, domain vocabulary, binding rules, and agent skills live in disconnected places, leaving reviewers to find the relevant guidance by hand.
 4. **Small-model context overload**: Dumping entire `docs/` trees into prompts wastes context window and degrades reasoning. Agents need a single, deterministic, token-budgeted **Context Packet** containing only the relevant **Requirements**, current **ADRs**, and referenced **Terms** for the files or issue at hand.
 
 Keel solves all four with one static binary, zero sync commands, and mechanical verification via `keel check`.
@@ -65,14 +65,15 @@ keel context --map
 keel check
 ```
 
-System scope is optional and only used for path navigation. When files exist, run `keel update index --scope 'internal/index/**'` (assuming that glob now matches). Scope is checked against the working directory, including untracked files, but excluding `.git` and `.keel`. Use `keel update index --scope ''` to clear it.
+System scope is optional and only used for path navigation. Add or move scope on the owning System as real files appear: for example, `keel update index --scope 'internal/index/**'` once that glob matches. Scope is checked against the working directory, including untracked files, but excluding `.git` and `.keel`. Use `keel update index --scope ''` to clear it.
 
 ### Create Other Records
 
+Record Terms as vocabulary settles in conversation. Each Term is global and can be found by its canonical name or avoided synonyms.
+
 ```bash
-# Define a canonical domain Term with avoided synonyms
 keel new term "Frontier" \
-  -d "Open, unblocked, unassigned **Issue** records eligible to be worked next." \
+  --definition "Open, unblocked, unassigned issues eligible to be worked next." \
   --avoid "backlog" --avoid "priority queue"
 
 # Record a decision after confirming it in conversation
@@ -81,8 +82,8 @@ keel new adr "Separate canonical YAML from the search cache" \
   --decision "Keep one YAML file per record for clean Git merges and use a disposable SQLite cache for search." \
   --option "Single JSONL file:Parallel worktrees would edit the same file."
 
-# State a binding rule before implementation
-keel new req "Rebuildable Index" --system index \
+# State a binding rule shared by two Systems
+keel new req "Rebuildable Index" --system store --system index \
   --summary "Rebuild the search cache from canonical records without manual sync."
 
 # Track an Issue independently of the rule
@@ -91,6 +92,17 @@ keel new issue "Exercise search recovery" --triage ready-for-agent
 # Verify Store integrity and System topology
 keel check
 ```
+
+### Review the Diff
+
+After staging the new records, use the same commands you would use after changing implementation:
+
+```bash
+keel affected
+keel context --diff
+```
+
+`keel affected` separates changed knowledge from implementation impact. Read the diff Context Packet for applicable rules and rationale. When intended behavior changes, revise the affected Requirement in the same change; when only paths move, update System scope instead.
 
 ---
 
@@ -101,20 +113,20 @@ keel check
 - `keel init [--install]` — Initialize `.keel/` in the current repository.
 - `keel install [--global] [--force] [--no-agents-md]` — Install embedded skills and maintain the `<!-- keel:begin -->` ... `<!-- keel:end -->` block in `AGENTS.md`.
 - `keel check [--json]` — Verify record structure, references, System membership, scope and contracts, and glossary policy.
-- `keel affected [--base <ref>] [--tsv]` — List active Systems (plus 1-hop dependents) and Requirements affected by current Git diff changes.
+- `keel affected [--base <ref>] [--tsv]` — Report changed knowledge and its System memberships separately from implementation impact (direct Systems, one-hop dependents, and affected Requirements).
 
 ### Knowledge & Context Packets
 
 - `keel context --map` — Show every active **System**, its scope, and its contracts.
-- `keel context --for <path>...` / `--diff [--base <ref>]` — Assemble a deterministic, token-budgeted **Context Packet** for specific files or your Git diff.
+- `keel context --for <path>` (repeatable) / `--diff [--base <ref>]` — Assemble a deterministic, token-budgeted **Context Packet** for specific files or your Git diff.
 - `keel context --issue <id>` / `--system <slug>` — Assemble a Context Packet for an Issue or a System.
 - `keel search <query> [--tsv]` — Full-text FTS5 search across all entities, including `term.avoid[]` synonyms.
 - `keel show <id|slug|term-name>` — Inspect any record by ID, System slug, or canonical Term name.
 - `keel list [--type issue|term|adr|req|system] [--tsv]` — List records (with uncapped `--tsv` for scripting and `fzf`).
 
-Requirements and ADRs name one or more declared Systems with repeated `--system` flags. Context finds each independently. Add System scope as files appear; path and diff context follow System ownership. Use `keel context --diff` for ordinary code review and `--system` to filter `list` or `search` by any member.
+Requirements and ADRs name every applicable System with repeated `--system` flags. Context finds each independently. When adding a System, consider whether an existing rule also applies to it. Filter `list` or `search` by any member with `--system`.
 
-Record ADRs for hard-to-reverse, surprising choices that involved a real trade-off. When a decision changes, record the new rationale, explain why the old approach was dropped in Considered Options, and delete the old record. Git retains historical decisions.
+Offer ADRs for hard-to-reverse, surprising choices that involved a real trade-off. Confirm the choice in conversation before recording it. See [ADR Format](skills/domain-modeling/ADR-FORMAT.md) for the template and how to replace a decision. Git retains historical decisions.
 
 ### Work Tracking & Dependency-Graph Triage
 
@@ -129,7 +141,7 @@ Record ADRs for hard-to-reverse, surprising choices that involved a real trade-o
 ### Editing
 
 - `keel edit <id>` — Open a record in `$EDITOR` with `visudo`-style validation on save (re-prompts on schema or policy errors).
-- `keel apply <file|->` — Create or update a record from canonical YAML via file or stdin.
+- `keel apply -f <file|->` — Create or update a record from canonical YAML via file or stdin.
 
 ---
 
@@ -164,7 +176,7 @@ keel-tui triage    # or jump straight into: ready, triage, systems, all, issues,
 
 `keel-tui` defaults to a Modus Operandi Tinted light palette; set `KEEL_TUI_FZF_COLOR` or `GLOW_STYLE` to customize `fzf` and `glow` styling.
 
-> **Scripting**: Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 7-column schema (`id`, `type`, `kind`, `status`, `meta`, `system`, `title`).
+> **Scripting**: Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 7-column schema (`id`, `type`, `kind`, `status`, `meta`, `systems`, `title`).
 
 ---
 

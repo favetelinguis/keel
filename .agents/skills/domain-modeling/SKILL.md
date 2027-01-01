@@ -5,7 +5,7 @@ description: Build and sharpen a project's domain model in keel. Use when discus
 
 # Domain Modeling
 
-Actively build and sharpen the project's domain model in `keel` as you design. This is the *active* discipline: challenging terms, inventing edge-case scenarios, and capturing **Terms** inline as they settle, then recording qualifying **ADRs** and recording binding **Requirements** as they crystallise. Domain modeling manages knowledge records (`term`, `adr`, `req`, `system`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
+Build the domain model as you design: challenge vocabulary, test it with scenarios, and capture **Terms**, **Systems**, and binding **Requirements** as they settle. Confirm qualifying **ADRs** at the end of the discussion. Domain modeling manages knowledge records (`term`, `adr`, `req`, `system`) only — leave `issue` creation to `/to-spec`, `/to-tickets`, or `/triage`. Never write separate internal Markdown docs; `.keel/` is the single source of truth.
 
 ## Querying the existing model
 
@@ -40,21 +40,11 @@ When the user states how something works, check whether the code agrees. If you 
 
 ### Record Terms inline
 
-When a term is resolved or refined during a session, create or update it in `keel` right in that round — do not batch Terms until the end. Use the rules in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
+When vocabulary settles or changes, create or update the global **Term** in that round. Use [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md) for what belongs in the definition.
 
 ```bash
 keel new term "<Term>" --definition "<what it is>" --avoid "<synonym>"
-keel apply -f -   # update an existing Term inline
-```
-
-Terms should be devoid of implementation details: define what a concept *is*, not how it is implemented.
-
-### Offer ADRs sparingly
-
-When a decision settles, apply the three qualification criteria in [ADR-FORMAT.md](./ADR-FORMAT.md). Confirm qualifying decisions conversationally before recording. Use the same format to replace or remove outdated decisions.
-
-```bash
-keel new adr "<short title>" --system "<slug>" --decision "<context, decision, and why>"
+keel edit "<Term>"   # refine an existing Term inline
 ```
 
 ### Map Systems when ownership or a contract settles
@@ -66,10 +56,14 @@ keel new system "<title>" --slug "<slug>" --summary "<what it owns>" --depends-o
 keel update "<slug>" --scope "<existing-path>"
 ```
 
-Once any **System** exists, every `--system` value must be a declared slug.
+When a **System** is added, consider whether an existing shared **Requirement** applies to it. If so, extend that record's membership.
 
 ### Record binding Requirements
 
-State what must be true, even before code exists. Name every **System** the rule applies to; when adding a **System**, consider whether it shares an existing rule. Read [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md#requirements) for the creation example.
+State what must be true, even before code exists. Name every **System** the rule applies to in one record. See [GLOSSARY-FORMAT.md](GLOSSARY-FORMAT.md#requirements) for the creation example.
+
+### Confirm decisions at the end
+
+When you recap the design, offer **ADRs** only for choices that meet all three criteria in [ADR-FORMAT.md](./ADR-FORMAT.md). Confirm the choices in conversation before recording them. Use the same reference when replacing a decision.
 
 Run `keel check` after adding or updating records to verify membership, topology, and glossary integrity.

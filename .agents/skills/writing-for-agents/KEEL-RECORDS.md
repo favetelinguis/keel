@@ -16,11 +16,11 @@ Write target behaviour in `req.must[]`. Reserve `req.dont[]` for hard guardrails
 
 ## Terms as leading words
 
-Use canonical domain **Terms** bolded as `**Term**` inside `term.definition`, `adr.decision`, and `req` prose. `keel context` auto-extracts only referenced **Term** definitions, and `keel check` flags avoided synonyms (`avoid[]`) and undefined bolded terms. Keep each `term.definition` to one or two sentences stating what the concept *is*, free of implementation details.
+Define a domain **Term** once for the repository. Bold canonical names as `**Term**` when using them in records: `keel context` includes only referenced definitions, and `keel check` flags avoided synonyms and undefined bolded terms.
 
 ## No environment caches
 
-Leave CLI flags (`keel --help`), file layouts, and line numbers to the environment. Name the **Systems** a rule binds. Keep repository paths on the owning **System**.
+Leave CLI flags (`keel --help`), file layouts, and line numbers to the environment. Record a binding rule once, naming every applicable **System**. Keep navigable paths on the owning **System** and delivery checks on the **Issue**.
 
 ## Hunt no-ops and sediment
 
@@ -28,4 +28,4 @@ Cut any `req.must[]` or `req.dont[]` rule the model already obeys by default. Ke
 
 ## Checkable completion criteria
 
-Write `issue.acceptance_criteria[]` and `req.must[]` as binary, observable checks (command output, state change, or invariant) rather than fuzzy goals.
+Write `issue.acceptance_criteria[]` as observable completion checks. Write `req.must[]` as invariants that remain true after the Issue is done.
