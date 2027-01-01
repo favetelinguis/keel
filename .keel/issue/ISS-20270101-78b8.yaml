@@ -2,8 +2,9 @@ id: ISS-20270101-78b8
 type: issue
 kind: task
 title: Adopt Matt Pocock’s ADR format and Git-backed lifecycle
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-2d33
@@ -28,4 +29,4 @@ acceptance_criteria:
   - text: Combined regression tests preserve invalid-structure, dangling-reference, glossary and topology checks at configured severities. Record successful rebuilt CLI validation of the rewritten Store and mise run check without anchor or immutability checks.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:35:10Z
