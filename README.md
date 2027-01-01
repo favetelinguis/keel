@@ -127,89 +127,38 @@ keel check
 
 ---
 
-## Copy-Paste `fzf` + `$EDITOR` Recipes
+## Interactive TUI (`keel-tui`)
 
-Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 7-column schema:
+Keel ships with a standalone `fzf`-based interactive workbench in [`scripts/keel-tui`](scripts/keel-tui) (also included alongside the `keel` binary in release archives). It runs in any terminal with no multiplexer dependency and spans all local Git worktrees automatically via `git worktree list`—the same Issue ID can have different state across branches, and previews and mutations always execute in the selected row's worktree.
 
-```text
-1:id   2:type   3:kind   4:status   5:meta   6:system   7:title
-```
+### Requirements
 
-Keel reads the current Git worktree’s `.keel/` records. The single-worktree triage recipe identifies its branch and path; `keel plan --epic <id>` shows the rollup, and `keel list --type issue --status in_progress` shows active claims that no longer appear on the Frontier.
+- Required: `keel`, `fzf` (0.59+), `jq`, `awk`, and `git` (optional if running in a non-Git `.keel/` directory)
+- Optional: [`glow`](https://github.com/charmbracelet/glow) for rendered Markdown previews, `$EDITOR` / `$PAGER`, and a clipboard tool (`wl-copy`, `xclip`, or `pbcopy`) for yanking IDs
 
-For a launcher that spans a repository’s local worktrees, use [`scripts/keel-frontier-worktrees`](scripts/keel-frontier-worktrees) (requires `wt`, `jq`, and `keel`). It emits JSON groups with each worktree’s branch, absolute path, actionable `ready --tsv` rows, and full Issue list. Use `(path, issue ID)` as the row identity and run actions from that path; the same ID can have different state on different branches. Worktrees without a Keel store are skipped. If your launcher expects an installed helper, run this from the Keel checkout:
+### Install & Launch
 
-```bash
-install -Dm755 scripts/keel-frontier-worktrees "${XDG_BIN_HOME:-$HOME/.local/bin}/keel-frontier-worktrees"
-```
-
-Hide opaque IDs (`{1}`) from the picker list with `--with-nth` so you scan by title/name while keeping `{1}` available for previews, editing (`become`), and `--accept-nth=1` output (requires `fzf` 0.59+ for `{N}` templates):
+If you built from source rather than extracting a release archive, install the script onto your `PATH`:
 
 ```bash
-# Browse all records by [type] and title, preview in color, and edit in $EDITOR
-keel list --tsv | \
-  fzf --delimiter='\t' --with-nth='[{2}] {7}' \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind 'enter:become(keel edit {1})'
-
-# Glossary lookup: scan canonical Term names only, preview definitions & Avoid lists
-keel list --type term --tsv | \
-  fzf --delimiter='\t' --with-nth=7 \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:65%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind 'enter:become(keel edit {1})'
-
-# Live FTS5 search-as-you-type (searches full bodies, ADR decisions, and term.avoid[] synonyms)
-keel list --tsv | \
-  fzf --disabled --delimiter='\t' --with-nth='[{2}] {7}  {5}' \
-      --bind 'change:reload:[ -n {q} ] && keel search {q} --tsv || keel list --tsv' \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind 'enter:become(keel edit {1})'
-
-# Triage & claim open Issues in this worktree
-worktree=$(git rev-parse --show-toplevel)
-branch=$(git branch --show-current)
-keel triage --tsv | \
-  fzf --delimiter='\t' --with-nth='[{3}] [{4} · {5}] {7}' \
-      --header="${branch:-detached HEAD} · ${worktree}"$'\nEnter: edit | Alt-X: claim | Alt-P: context packet' \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind "alt-x:execute-silent(keel update {1} --claim --actor \"$USER\")+reload(keel triage --tsv)" \
-      --bind 'alt-p:preview(keel context --issue {1})' \
-      --bind 'enter:become(keel edit {1})'
-
-# Inspect active Systems and Requirements affected by your current Git diff
-keel affected --tsv | \
-  fzf --delimiter='\t' --with-nth='[{5}] {7}' \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind 'enter:become(keel edit {1})'
-
-# Preview a Context Packet for any tracked file (Alt-R: --review invariants, Enter: edit file)
-git ls-files | \
-  fzf --header='Enter: edit file | Alt-R: --review invariants' \
-      --preview 'keel context --for {}' \
-      --preview-window='right:65%:wrap-word' \
-      --preview-wrap-sign='' \
-      --bind 'alt-r:preview(keel context --for {} --review)' \
-      --bind 'enter:become(${EDITOR:-vi} {})'
-
-# Pick any record by title and print its ID (pipe to wl-copy / pbcopy or command substitution)
-keel list --tsv | \
-  fzf --delimiter='\t' --with-nth='[{2}] {7}' --accept-nth=1 \
-      --preview 'keel show --color always {1}' \
-      --preview-window='right:60%:wrap-word' \
-      --preview-wrap-sign=''
+install -Dm755 scripts/keel-tui "${XDG_BIN_HOME:-$HOME/.local/bin}/keel-tui"
 ```
 
-> **Tip:** For cleaner Markdown layout in the preview pane (margins, rendered headings/bold/code, and comfortable line width), install [`glow`](https://github.com/charmbracelet/glow) and pipe previews through it—for example `--preview 'keel show {1} | glow -w "$FZF_PREVIEW_COLUMNS" -'` or `--preview 'keel context --for {} | glow -w "$FZF_PREVIEW_COLUMNS" -'`.
+Run it from any repository with a `.keel/` store:
+
+```bash
+keel-tui           # opens in Worktree Frontier view (default)
+keel-tui triage    # or jump straight into: ready, triage, systems, all, issues, terms, docs, affected, files, search
+```
+
+### Views & Keybindings
+
+- **Views**: `Alt-1` Worktree Frontier · `Alt-2` Triage · `Alt-3` Systems · `Alt-4` All · `Alt-5` Terms · `Alt-6` ADR/Req · `Alt-7` Affected · `Alt-8` Files (with `Alt-R` `--review` invariants) · `Alt-S` Live FTS5 search
+- **Actions**: `Enter` edit in `$EDITOR` (or view accepted ADRs in `$PAGER`) · `Alt-X` claim open Issue · `Alt-T` set Triage State · `Alt-N` create new record · `Alt-P` preview Context Packet / YAML · `Alt-M` preview System map · `Alt-Y` yank record ID
+
+`keel-tui` defaults to a Modus Operandi Tinted light palette; set `KEEL_TUI_FZF_COLOR` or `GLOW_STYLE` to customize `fzf` and `glow` styling.
+
+> **Scripting**: Every `--tsv` command (`list`, `ready`, `triage`, `search`, `affected`) emits an uncapped, stable 7-column schema (`id`, `type`, `kind`, `status`, `meta`, `system`, `title`).
 
 ---
 

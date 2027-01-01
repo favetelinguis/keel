@@ -1,0 +1,783 @@
+#!/usr/bin/env sh
+set -eu
+
+SELF=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/$(basename -- "$0")
+
+# Modus Operandi Tinted palette
+FZF_MODUS_COLOR=${KEEL_TUI_FZF_COLOR:-'bg:#fbf7f0,fg:#000000,hl:#0031a9,bg+:#dfd5cf,fg+:#000000,hl+:#0031a9,prompt:#0031a9,pointer:#d00000,marker:#721045,info:#595959,spinner:#005e8b,border:#9f9690,gutter:#fbf7f0,header:#595959,label:#0031a9'}
+
+find_keel_dir() {
+  d=$PWD
+  while [ -n "$d" ]; do
+    if [ -d "$d/.keel" ]; then
+      printf '%s/.keel' "$d"
+      return 0
+    fi
+    parent=$(dirname -- "$d")
+    [ "$parent" = "$d" ] && break
+    d=$parent
+  done
+  return 0
+}
+
+format_rows() {
+  mode=$1
+  keel_dir=$(find_keel_dir)
+  awk -F'\t' -v mode="$mode" -v keel_dir="$keel_dir" '
+    BEGIN {
+      OFS = "\t"
+      reset    = "\033[0m"
+      dim      = "\033[38;2;89;89;89m"
+      c_blue   = "\033[38;2;0;49;169m"
+      c_mauve  = "\033[38;2;83;26;182m"
+      c_teal   = "\033[38;2;0;95;95m"
+      c_peach  = "\033[38;2;136;73;0m"
+      c_green  = "\033[38;2;0;104;0m"
+      c_red    = "\033[38;2;166;0;0m"
+      c_yellow = "\033[38;2;111;85;0m"
+    }
+    function read_issue_kind(id,    path, line, n, k) {
+      if (keel_dir == "") return ""
+      path = keel_dir "/issue/" id ".yaml"
+      n = 0
+      k = ""
+      while ((getline line < path) > 0) {
+        n++
+        if (line ~ /^kind:[ \t]*/) {
+          sub(/^kind:[ \t]*/, "", line)
+          gsub(/["'\'' \t\r]/, "", line)
+          k = line
+          break
+        }
+        if (n >= 12) break
+      }
+      close(path)
+      return k
+    }
+    function kind_color(k) {
+      if (k == "bug")     return c_red
+      if (k == "epic")    return c_mauve
+      if (k == "feature") return c_teal
+      if (k == "task")    return c_blue
+      if (k == "spike")   return c_yellow
+      if (k == "chore")   return dim
+      return c_peach
+    }
+    function triage_color(m) {
+      if (index(m, "ready-for-agent") == 1) return c_green
+      if (index(m, "needs-triage") == 1)    return c_red
+      if (index(m, "needs-info") == 1)      return c_yellow
+      if (index(m, "ready-for-human") == 1) return c_peach
+      if (index(m, "wontfix") == 1)         return dim
+      return c_teal
+    }
+    function format_issue(k, st, m, s, t, show_open,    kbadge, sbadge, tcol, out) {
+      if (k == "") k = "issue"
+      kbadge = sprintf("%-9s", "[" k "]")
+      if (st == "closed") {
+        if (index(m, "wontfix") == 1) {
+          out = dim "× " kbadge " [closed · wontfix] " t reset
+        } else {
+          out = dim "✓ " kbadge " [closed] " t reset
+        }
+      } else if (st == "in_progress") {
+        sbadge = (m != "" ? "in_progress · " m : "in_progress")
+        out = c_blue "◐" reset " " kind_color(k) kbadge reset " " c_blue "[" sbadge "]" reset " " t
+      } else {
+        tcol = (m != "" ? triage_color(m) : c_peach)
+        if (show_open) {
+          sbadge = (m != "" ? "open · " m : "open")
+        } else {
+          sbadge = (m != "" ? m : st)
+        }
+        out = tcol "○" reset " " kind_color(k) kbadge reset " " tcol "[" sbadge "]" reset " " t
+      }
+      if (s != "") out = out " " dim "(" s ")" reset
+      return out
+    }
+    NF >= 6 {
+      if (NF >= 7) {
+        id = $1; type = $2; kind = $3; status = $4; meta = $5; sys = $6; title = $7
+      } else {
+        id = $1; type = $2; kind = ""; status = $3; meta = $4; sys = $5; title = $6
+      }
+      if (type == "issue" && kind == "") {
+        kind = read_issue_kind(id)
+      }
+
+      if (mode == "terms") {
+        disp = title
+        if (sys != "") disp = disp " " dim "(" sys ")" reset
+      } else if (mode == "systems") {
+        sbadge = sprintf("%-12s", sys)
+        if (status == "deprecated") {
+          disp = dim "× " sbadge " [deprecated] " title reset
+        } else {
+          disp = c_green "●" reset " " c_teal sbadge reset " " title
+          if (meta != "") disp = disp " " dim "(" meta ")" reset
+        }
+      } else if (mode == "frontier") {
+        if (status == "closed")           { sbadge = "[closed]";      col = dim }
+        else if (status == "in_progress") { sbadge = "[in progress]"; col = c_blue }
+        else if ($9 == 1)                 { sbadge = "[ready]";       col = c_green }
+        else                              { sbadge = "[open]";        col = c_peach }
+        tcol = (status == "closed" ? dim : kind_color(kind))
+        disp = col sprintf("%-13s", sbadge) reset " " tcol sprintf("%-9s", "[" kind "]") reset " " title
+        if (sys != "") disp = disp " " dim "(" sys ")" reset
+        if ($8 > 0) disp = sprintf("%*s", 2 * $8, "") dim "↳ " reset disp
+      } else if (mode == "ready" || mode == "triage") {
+        disp = format_issue(kind, status, meta, sys, title, 0)
+      } else if (mode == "issues") {
+        disp = format_issue(kind, status, meta, sys, title, 1)
+      } else if (mode == "affected") {
+        if (type == "system") {
+          badge = (meta != "" ? "system · " meta : "system")
+          disp = c_green "[" badge "]" reset " " title
+        } else {
+          badge = (meta != "" ? meta : "req")
+          disp = c_teal "[" badge "]" reset " " title
+        }
+      } else if (mode == "docs") {
+        col = (type == "adr" ? c_mauve : c_teal)
+        tbadge = sprintf("%-9s", "[" type "]")
+        disp = col tbadge reset " " title
+        extra = ""
+        if (meta != "") extra = meta
+        else if (type == "adr" && status != "accepted") extra = status
+        if (sys != "") extra = (extra != "" ? extra " · " sys : sys)
+        if (extra != "") disp = disp " " dim "(" extra ")" reset
+      } else {
+        if (type == "issue") {
+          disp = format_issue(kind, status, meta, sys, title, 1)
+        } else {
+          col = (type == "term" ? c_blue : (type == "adr" ? c_mauve : (type == "system" ? c_green : c_teal)))
+          tbadge = sprintf("%-9s", "[" type "]")
+          disp = "  " col tbadge reset " " title
+          extra = ""
+          if (meta != "") extra = meta
+          else if (type == "adr" && status != "accepted") extra = status
+          if (sys != "") extra = (extra != "" ? extra " · " sys : sys)
+          if (extra != "") disp = disp " " dim "(" extra ")" reset
+        }
+      }
+
+      worktree = (mode == "frontier" ? $10 : ".")
+      if (type == "worktree") disp = c_teal "── " title reset
+      row = id OFS type OFS status OFS kind OFS meta OFS sys OFS title OFS disp OFS worktree
+      if (mode == "issues") {
+        if (status == "in_progress")      g1[++n1] = row
+        else if (status == "open")        g2[++n2] = row
+        else                              g3[++n3] = row
+      } else {
+        print row
+      }
+    }
+    END {
+      if (mode == "issues") {
+        for (i = 1; i <= n1; i++) print g1[i]
+        for (i = 1; i <= n2; i++) print g2[i]
+        for (i = 1; i <= n3; i++) print g3[i]
+      }
+    }
+  '
+}
+
+collect_frontier_json() {
+  keel_dir=$(find_keel_dir)
+  if command -v git >/dev/null 2>&1 && wt_raw=$(git worktree list --porcelain 2>/dev/null) && [ -n "$wt_raw" ]; then
+    worktrees=$(printf '%s\n' "$wt_raw" | jq -Rsc '
+      split("\n\n")
+      | to_entries
+      | map(
+          .key as $idx
+          | (.value | split("\n") | map(select(length > 0))) as $lines
+          | select(($lines | length) > 0)
+          | reduce $lines[] as $line ({main: ($idx == 0)};
+              if ($line | startswith("worktree ")) then .path = ($line | sub("^worktree "; ""))
+              elif ($line | startswith("HEAD ")) then .head = ($line | sub("^HEAD "; ""))
+              elif ($line | startswith("branch ")) then .branch = ($line | sub("^branch refs/heads/"; "") | sub("^branch "; ""))
+              elif $line == "bare" then .bare = true
+              else .
+              end
+            )
+          | select((.bare // false) | not)
+          | select(.path != null and .path != "")
+          | {
+              path: .path,
+              branch: (.branch // (if (.head // "") != "" then "detached " + (.head[0:7]) else "detached" end)),
+              main: .main
+            }
+        )
+      | sort_by([.main, .branch, .path])
+      | .[]
+      | {path, branch}
+    ')
+  else
+    root=${keel_dir%/.keel}
+    [ -n "$root" ] || root=$PWD
+    worktrees=$(jq -cn --arg path "$root" '{path: $path, branch: "local"}')
+  fi
+
+  printf '%s\n' "$worktrees" | while IFS= read -r worktree; do
+    [ -n "$worktree" ] || continue
+    path=$(printf '%s\n' "$worktree" | jq -r '.path')
+    [ -d "$path/.keel" ] || continue
+    if snapshot=$(
+      cd -- "$path" &&
+        keel ready --tsv | jq -Rs '[split("\n")[] | select(length > 0) | split("\t")]' &&
+        keel list --type issue --limit 0 --json
+    ) 2>/dev/null; then
+      printf '%s\n' "$snapshot" | jq -cs --argjson worktree "$worktree" '$worktree + {ready: .[0], issues: .[1]}'
+    else
+      printf '%s\n' "$worktree" | jq -c '. + {error: "Could not read Keel state", ready: [], issues: []}'
+    fi
+  done | jq -s .
+}
+
+cmd_frontier() {
+  frontier=$(collect_frontier_json) || return
+  printf '%s\n' "$frontier" | jq -r '
+    def ancestors($issues; $seen):
+      .parent as $p
+      | if $p == null or $seen[$p] or $issues[$p] == null then empty
+        else $issues[$p] | ., ancestors($issues; $seen + {($p): true})
+        end;
+    def active_epic: .kind == "epic" and .status != "closed";
+    def issue_tree($children; $seen; $depth):
+      .id as $id
+      | select($seen[$id] | not)
+      | {issue: ., depth: $depth},
+        ($children[$id][]? | issue_tree($children; $seen + {($id): true}; $depth + 1));
+    def row: map(tostring | gsub("[\t\r\n]"; " ")) | join("\t");
+
+    def issue_row($actionable; $depth):
+      $actionable[.id] as $ready_row
+      | [.id, .type, .kind, .status, ($ready_row[4] // .meta // ""), (.system // ""), .title,
+         $depth, (if $ready_row then 1 else 0 end)];
+
+    .[] as $worktree
+    | $worktree.ready as $ready | $worktree.issues as $all
+    | INDEX($ready[]; .[0]) as $actionable
+    | INDEX($all[]; .id) as $issues
+    | (reduce ($all[] | select(.parent != null and .parent != "")) as $issue
+        ({}; .[$issue.parent] += [$issue])) as $children
+    | (
+        ["", "worktree", "", "", "", "", ($worktree.branch + " · " +
+          ($worktree.error // "\($ready | length) ready")), 0, 0],
+        ($all[] | select(active_epic)
+          | select(any(ancestors($issues; {}); active_epic) | not)
+          | issue_tree($children; {}; 0)
+          | .depth as $depth | .issue | issue_row($actionable; $depth)),
+        ($all[] | select(.kind != "epic" and .status == "in_progress")
+          | select(any(ancestors($issues; {}); active_epic) | not)
+          | issue_row($actionable; 0)),
+        ($ready[] | .[0] as $id
+          | select(.[2] != "epic" and (any($issues[$id] | ancestors($issues; {}); active_epic) | not))
+          | . + [0, 1])
+      ) | . + [$worktree.path] | row
+  ' | format_rows frontier
+}
+
+cmd_list() {
+  mode=${1:-all}
+  query=${2:-}
+  case "$mode" in
+    all)
+      keel list --tsv 2>/dev/null | format_rows all
+      ;;
+    ready)
+      cmd_frontier
+      ;;
+    triage)
+      keel triage --tsv 2>/dev/null | format_rows triage
+      ;;
+    issues)
+      keel list --type issue --tsv 2>/dev/null | format_rows issues
+      ;;
+    systems)
+      keel list --type system --tsv 2>/dev/null | sort -t'	' -k6,6 | format_rows systems
+      ;;
+    terms)
+      keel list --type term --tsv 2>/dev/null | format_rows terms
+      ;;
+    docs)
+      {
+        keel list --type adr --tsv 2>/dev/null
+        keel list --type req --tsv 2>/dev/null
+      } | format_rows docs
+      ;;
+    affected)
+      keel affected --tsv 2>/dev/null | format_rows affected
+      ;;
+    search)
+      if [ -n "$query" ]; then
+        keel search "$query" --tsv 2>/dev/null | format_rows search
+      else
+        keel list --tsv 2>/dev/null | format_rows all
+      fi
+      ;;
+  esac
+}
+
+cmd_reload_state() {
+  state_file=$1
+  query=${2:-}
+  mode=$(cat "$state_file" 2>/dev/null || printf 'all')
+  cmd_list "$mode" "$query"
+}
+
+GLOW_STYLE="${GLOW_STYLE:-${XDG_CONFIG_HOME:-$HOME/.config}/glow/modus-operandi.json}"
+
+render_markdown() {
+  if ! command -v glow >/dev/null 2>&1; then
+    cat
+    return 0
+  fi
+
+  cols=${FZF_PREVIEW_COLUMNS:-${COLUMNS:-86}}
+  case "$cols" in
+    ''|*[!0-9]*) cols=86 ;;
+  esac
+  # Leave room for glow's margin + hanging indents, and cap line measure for comfortable reading.
+  width=$((cols - 6))
+  [ "$width" -gt 84 ] && width=84
+  [ "$width" -lt 40 ] && width=40
+
+  if [ -f "$GLOW_STYLE" ]; then
+    glow -s "$GLOW_STYLE" -w "$width" -
+  else
+    glow -s light -w "$width" -
+  fi | awk '
+    function strip_ansi(s,   t) {
+      t = s
+      gsub(/\033\[[0-9;]*[a-zA-Z]/, "", t)
+      return t
+    }
+    function rtrim_ansi(s) {
+      while (sub(/\033\[38;2;0;0;0m[[:space:]]*\033\[m$/, "", s) || sub(/\033\[38;5;234m[[:space:]]*\033\[m$/, "", s) || sub(/\033\[38;2;0;95;95;1m[[:space:]]*\033\[m$/, "", s) || sub(/\033\[38;2;0;49;169;1m[[:space:]]*\033\[m$/, "", s) || sub(/[[:space:]]+$/, "", s)) {}
+      if (s ~ /\033\[/) s = s "\033[0m"
+      return s
+    }
+    {
+      plain = strip_ansi($0)
+      if (plain ~ /^[[:space:]]*$/) {
+        in_item = 0
+        prev_multi = 0
+        if (seen_content && !last_blank) {
+          print ""
+          last_blank = 1
+        }
+        next
+      }
+
+      line = rtrim_ansi($0)
+      seen_content = 1
+      last_blank = 0
+
+      if (match(plain, /^[ ]+(• (\[.\] )?|[0-9]+\. (\[.\] )?|\[.\] )/)) {
+        match(plain, /^[ ]+/)
+        lead = substr(plain, 1, RLENGTH)
+        rest = substr(plain, RLENGTH + 1)
+        if (match(rest, /^(• (\[.\] )?|[0-9]+\. (\[.\] )?|\[.\] )/)) {
+          marker_len = RLENGTH
+        } else {
+          marker_len = 2
+        }
+        in_item = 1
+        hang = sprintf("%*s", marker_len, "")
+        if (prev_multi) print ""
+        prev_multi = 0
+        print line
+      } else if (in_item) {
+        prev_multi = 1
+        sub("^" lead, lead hang, line)
+        print line
+      } else {
+        prev_multi = 0
+        print line
+      }
+    }
+  '
+}
+
+cmd_preview() {
+  id=${1:-}
+  if [ "${2:-}" = worktree ]; then
+    printf 'Worktree: %s\n\n' "$PWD"
+    keel plan
+    return
+  fi
+  [ -n "$id" ] || exit 0
+  if command -v jq >/dev/null 2>&1 && command -v glow >/dev/null 2>&1; then
+    json=$(keel show --json "$id" 2>/dev/null || true)
+    if [ -n "$json" ]; then
+      parent_id=$(printf '%s\n' "$json" | jq -r 'select(.type == "issue") | .parent // empty')
+      parent_title=
+      if [ -n "$parent_id" ] && parent_json=$(keel show --json "$parent_id" 2>/dev/null); then
+        parent_title=$(printf '%s\n' "$parent_json" | jq -r '
+          select(.type == "issue") | .title // empty | select(test("\\S"))' 2>/dev/null || true)
+      fi
+      printf '%s\n' "$json" | jq -r --arg parent_title "$parent_title" '
+        def plain_md: gsub("(?<c>[[:punct:]])"; "&#\(.c | explode | .[0]);");
+        def safe_md:
+          (tostring)
+          | split("`")
+          | to_entries
+          | map(if (.key % 2) == 0 then (.value | gsub("<(?<t>[A-Za-z][A-Za-z0-9_-]*)>"; "\\<\(.t)>")) else .value end)
+          | join("`");
+        def meta_line($parts):
+          ($parts | map(select(. != null and . != "")) | join("  ·  "));
+        def bullet_section($title; $items):
+          if ($items | length) > 0 then
+            "\n## \($title)\n\n" + ($items | map("- " + .) | join("\n")) + "\n"
+          else "" end;
+        def numbered_section($title; $items):
+          if ($items | length) > 0 then
+            "\n## \($title)\n\n" + ($items | to_entries | map("\(.key + 1). " + .value) | join("\n")) + "\n"
+          else "" end;
+        def sources_section:
+          if ((.sources // []) | length) > 0 then
+            "\n## Sources\n\n" +
+            ((.sources // []) | map("- " + .url + (if (.note // "") != "" then " — " + (.note | safe_md) else "" end)) | join("\n")) + "\n"
+          else "" end;
+
+        if .type == "issue" then
+          "# " + (.title | safe_md) + "\n\n" +
+          meta_line([
+            "`\(.id)`",
+            "**\(.kind)**",
+            "**\(.status)**",
+            (if (.triage // "") != "" then .triage else null end),
+            (if (.assignee // "") != "" then "@\(.assignee)" else null end),
+            (if (.system // "") != "" then "system: `\(.system)`" else null end),
+            (if ((.labels // []) | length) > 0 then "labels: " + ((.labels // []) | map("`\(.)`") | join(" ")) else null end)
+          ]) + "\n" +
+          (
+            [
+              (if $parent_title != "" then "**Parent:** " + ($parent_title | plain_md)
+               elif (.parent // "") != "" then "**Parent:** `\(.parent)`" else null end),
+              (if ((.blocked_by // []) | length) > 0 then "**Blocked by:** " + ((.blocked_by // []) | map("`\(.)`") | join(", ")) else null end),
+              (if (.discovered_from // "") != "" then "**Discovered from:** `\(.discovered_from)`" else null end),
+              (if (.duplicates // "") != "" then "**Duplicates:** `\(.duplicates)`" else null end),
+              (if (.caused_by // "") != "" then "**Caused by:** `\(.caused_by)`" else null end),
+              (if (.close_reason // "") != "" then "**Close reason:** " + (.close_reason | safe_md) else null end)
+            ] | map(select(. != null)) | if length > 0 then "\n" + join("  ·  ") + "\n" else "" end
+          ) +
+          "\n---\n" +
+          (if (.description // "") != "" then "\n" + .description + "\n" else "" end) +
+          (if ((.acceptance_criteria // []) | length) > 0 then
+            "\n## Acceptance Criteria\n\n" +
+            ((.acceptance_criteria // []) | map("- [" + (if .done then "x" else " " end) + "] " + (.text | safe_md)) | join("\n")) + "\n"
+          else "" end) +
+          (if ((.comments // []) | length) > 0 then
+            "\n## Comments\n\n" +
+            ((.comments // []) | map("- **\(.author // "anonymous")** (\(.created_at | sub("\\.[0-9]+Z$"; "Z"))): " + (.body | safe_md)) | join("\n")) + "\n"
+          else "" end)
+
+        elif .type == "term" then
+          "# " + (.name | safe_md) + "\n\n" +
+          meta_line([
+            "`\(.id)`",
+            "**term**",
+            (if (.system // "") != "" then "system: `\(.system)`" else null end)
+          ]) + "\n\n---\n\n" +
+          (.definition | safe_md) + "\n" +
+          bullet_section("Avoid"; ((.avoid // []) | map("`\(.)`")))
+
+        elif .type == "adr" then
+          "# " + (.title | safe_md) + "\n\n" +
+          meta_line([
+            "`\(.id)`",
+            "**adr**",
+            "**\(.effective_status // .status)**",
+            (if (.system // "") != "" then "system: `\(.system)`" else null end),
+            (if (.accepted_at // "") != "" then "accepted: " + (.accepted_at | split("T")[0]) else null end)
+          ]) + "\n" +
+          (
+            [
+              (if ((.supersedes // []) | length) > 0 then "**Supersedes:** " + ((.supersedes // []) | map("`\(.)`") | join(", ")) else null end),
+              (if ((.superseded_by // []) | length) > 0 then "**Superseded by:** " + ((.superseded_by // []) | map("`\(.)`") | join(", ")) else null end)
+            ] | map(select(. != null)) | if length > 0 then "\n" + join("  ·  ") + "\n" else "" end
+          ) +
+          "\n---\n\n## Decision\n\n" + (.decision | safe_md) + "\n" +
+          bullet_section("Options Considered"; ((.options // []) | map("**\(.name | safe_md):** " + (.rationale | safe_md)))) +
+          bullet_section("Consequences"; ((.consequences // []) | map(safe_md))) +
+          sources_section +
+          (if (.seal // "") != "" then "\n---\n\n**Seal:** `\(.seal)`\n" else "" end)
+
+        elif .type == "req" then
+          "# " + (.title | safe_md) + "\n\n" +
+          meta_line([
+            "`\(.id)`",
+            "**\(.level)**",
+            "**\(.status)**",
+            "verify: `\(.verification)`",
+            (if (.system // "") != "" then "system: `\(.system)`" else null end),
+            (if ((.derived_from // []) | length) > 0 then "from: " + ((.derived_from // []) | map("`\(.)`") | join(", ")) else null end)
+          ]) + "\n\n---\n\n" +
+          (.summary | safe_md) + "\n" +
+          numbered_section("Flow"; ((.flow // []) | map(safe_md))) +
+          bullet_section("Must"; ((.must // []) | map(safe_md))) +
+          bullet_section("Don'\''t"; ((.dont // []) | map(safe_md))) +
+          bullet_section("Scope"; ((.scope // []) | map("`\(.)`"))) +
+          bullet_section("Implemented By"; ((.implemented_by // []) | map("`\(.path)" + (if (.symbol // "") != "" then "#\(.symbol)" else "" end) + "` — " + (.how | safe_md)))) +
+          bullet_section("Verified By"; ((.verified_by // []) | map("`\(.path)" + (if (.symbol // "") != "" then "#\(.symbol)" else "" end) + "` — " + (.how | safe_md)))) +
+          sources_section
+
+        elif .type == "system" then
+          "# " + (.title | safe_md) + "\n\n" +
+          meta_line([
+            "`\(.id)`",
+            "slug: `\(.slug)`",
+            "**\(.status)**"
+          ]) + "\n\n---\n\n" +
+          (.summary | safe_md) + "\n" +
+          bullet_section("Scope"; ((.scope // []) | map("`\(.)`"))) +
+          bullet_section("Depends On"; ((.depends_on // []) | map("**`\(.system)`** — " + (.contract | safe_md)))) +
+          bullet_section("Used By"; ((.used_by // []) | map("**`\(.system)`** — " + (.contract | safe_md))))
+
+        else empty end
+      ' | render_markdown
+      return 0
+    fi
+  fi
+  keel show --color always "$id"
+}
+
+cmd_map_preview() {
+  keel context --map | render_markdown
+}
+
+cmd_file_context() {
+  file=${1:-}
+  flag=${2:-}
+  [ -n "$file" ] || exit 0
+  if [ "$flag" = "--review" ]; then
+    keel context --for "$file" --review | render_markdown
+  else
+    keel context --for "$file" | render_markdown
+  fi
+}
+
+cmd_edit() {
+  id=${1:-}
+  type=${2:-}
+  status=${3:-}
+  [ -n "$id" ] || exit 0
+  if [ "$type" = "adr" ] && [ "$status" = "accepted" ]; then
+    cmd_preview "$id" | ${PAGER:-less -R}
+    return
+  fi
+  keel edit "$id" || {
+    printf '\nPress Enter to return...' >&2
+    IFS= read -r _ || true
+  }
+}
+
+cmd_claim() {
+  id=${1:-}
+  type=${2:-}
+  status=${3:-}
+  [ -n "$id" ] && [ "$type" = "issue" ] && [ "$status" = "open" ] || exit 0
+  keel update "$id" --claim --actor "${USER:-human}" >/dev/null 2>&1 || true
+}
+
+cmd_triage() {
+  id=${1:-}
+  type=${2:-}
+  [ -n "$id" ] && [ "$type" = "issue" ] || exit 0
+  state=$(printf '%s\n' \
+    needs-triage \
+    needs-info \
+    ready-for-agent \
+    ready-for-human \
+    wontfix | fzf \
+      --prompt="triage $id > " \
+      --layout=reverse \
+      --height=40% \
+      --border \
+      --color="$FZF_MODUS_COLOR") || exit 0
+  [ -n "$state" ] || exit 0
+  keel update "$id" --triage "$state" >/dev/null 2>&1 || true
+}
+
+cmd_new() {
+  kind=$(printf '%s\n' issue term adr req system | fzf \
+    --prompt='new record > ' \
+    --layout=reverse \
+    --height=35% \
+    --border \
+    --color="$FZF_MODUS_COLOR") || exit 0
+  [ -n "$kind" ] || exit 0
+  keel new "$kind" --edit || {
+    printf '\nPress Enter to return...' >&2
+    IFS= read -r _ || true
+  }
+}
+
+cmd_context_preview() {
+  id=${1:-}
+  type=${2:-}
+  sys=${3:-}
+  [ -n "$id" ] || exit 0
+  if [ "$type" = "issue" ]; then
+    keel context --issue "$id" | render_markdown
+  elif [ "$type" = "system" ] && [ -n "$sys" ]; then
+    keel context --system "$sys" | render_markdown
+  else
+    path=$(keel show --path "$id" 2>/dev/null || true)
+    if [ -n "$path" ] && [ -f "$path" ]; then
+      cat "$path"
+    else
+      cmd_preview "$id"
+    fi
+  fi
+}
+
+cmd_yank() {
+  id=${1:-}
+  [ -n "$id" ] || exit 0
+  if command -v wl-copy >/dev/null 2>&1; then
+    printf '%s' "$id" | wl-copy
+  elif command -v xclip >/dev/null 2>&1; then
+    printf '%s' "$id" | xclip -selection clipboard
+  elif command -v pbcopy >/dev/null 2>&1; then
+    printf '%s' "$id" | pbcopy
+  fi
+}
+
+cmd_files() {
+  git ls-files | fzf \
+    --prompt='files > ' \
+    --layout=reverse \
+    --header='Enter: edit file | Alt-R: --review invariants | Esc: back' \
+    --preview="\"$SELF\" --_file_context {}" \
+    --preview-window='right:65%:wrap-word' \
+    --preview-wrap-sign='' \
+    --color="$FZF_MODUS_COLOR" \
+    --bind "alt-r:preview(\"$SELF\" --_file_context {} --review)" \
+    --bind 'enter:execute(${EDITOR:-vi} {})' || true
+}
+
+usage() {
+  cat <<'EOF'
+Usage: keel-tui [mode]
+
+Interactive fzf workbench for Keel stores and local Git worktrees.
+
+Modes:
+  ready     Worktree Frontier across local Git worktrees (default)
+  triage    Triage buckets in current worktree
+  systems   Systems topology
+  all       All records
+  issues    All issues grouped by status
+  terms     Glossary terms
+  docs      ADRs and Requirements
+  affected  Systems and Requirements affected by Git diff
+  files     Tracked repository files with Context Packet preview
+  search    Live FTS5 search
+EOF
+}
+
+# Run row actions in their own worktree; non-Frontier rows carry '.' for the launch directory.
+if [ "${1:-}" = --_at ]; then
+  [ -n "${2:-}" ] || exit 0
+  cd -- "$2" || exit 1
+  shift 2
+fi
+
+# Internal subcommand dispatch for fzf bindings
+case "${1:-}" in
+  -h|--help)       usage; exit 0 ;;
+  --_list)         shift; cmd_list "$@"; exit 0 ;;
+  --_reload)       shift; cmd_reload_state "$@"; exit 0 ;;
+  --_preview)      shift; cmd_preview "$@"; exit 0 ;;
+  --_map)          shift; cmd_map_preview; exit 0 ;;
+  --_file_context) shift; cmd_file_context "$@"; exit 0 ;;
+  --_edit)         shift; cmd_edit "$@"; exit 0 ;;
+  --_claim)        shift; cmd_claim "$@"; exit 0 ;;
+  --_triage)       shift; cmd_triage "$@"; exit 0 ;;
+  --_new)          shift; cmd_new "$@"; exit 0 ;;
+  --_context)      shift; cmd_context_preview "$@"; exit 0 ;;
+  --_yank)         shift; cmd_yank "$@"; exit 0 ;;
+  --_files)        shift; cmd_files; exit 0 ;;
+esac
+
+for req in keel fzf jq; do
+  if ! command -v "$req" >/dev/null 2>&1; then
+    printf '%s not found in PATH.\n' "$req" >&2
+    [ -t 0 ] && { printf 'Press Enter to close...' >&2; IFS= read -r _ || true; }
+    exit 1
+  fi
+done
+
+if ! keel list --tsv --limit 1 >/dev/null 2>&1; then
+  printf 'No .keel/ store found in %s\n' "$PWD" >&2
+  [ -t 0 ] && { printf 'Press Enter to close...' >&2; IFS= read -r _ || true; }
+  exit 0
+fi
+
+initial_mode=${1:-ready}
+if [ "$initial_mode" = "files" ]; then
+  cmd_files
+  exit 0
+fi
+
+state_file=$(mktemp "${TMPDIR:-/tmp}/keel-tui-mode.XXXXXX")
+trap 'rm -f "$state_file"' EXIT HUP INT TERM
+printf '%s' "$initial_mode" > "$state_file"
+
+prompt_for_mode() {
+  case "$1" in
+    all)      printf 'all > ' ;;
+    ready)    printf 'worktree frontier > ' ;;
+    triage)   printf 'triage > ' ;;
+    issues)   printf 'issues > ' ;;
+    systems)  printf 'systems > ' ;;
+    terms)    printf 'terms > ' ;;
+    docs)     printf 'adr/req > ' ;;
+    affected) printf 'affected > ' ;;
+    search)   printf 'fts5 > ' ;;
+    *)        printf 'keel > ' ;;
+  esac
+}
+
+initial_prompt=$(prompt_for_mode "$initial_mode")
+start_bind='start:unbind(change)'
+if [ "$initial_mode" = "search" ]; then
+  start_bind='start:rebind(change)+disable-search'
+fi
+
+header_line='Alt-1:Worktree Frontier 2:Triage 3:Systems 4:All 5:Terms 6:ADR/Req 7:Affected 8:Files | Alt-S:FTS5
+Enter:Edit  Alt-X:Claim  Alt-T:Triage  Alt-N:New  Alt-P:Context/YAML  Alt-M:Map  Alt-Y:Yank ID'
+
+cmd_list "$initial_mode" | fzf \
+  --ansi \
+  --layout=reverse \
+  --prompt="$initial_prompt" \
+  --header="$header_line" \
+  --delimiter='	' \
+  --with-nth=8 \
+  --preview="\"$SELF\" --_at {9} --_preview {1} {2}" \
+  --preview-window='right:60%:wrap-word' \
+  --preview-wrap-sign='' \
+  --color="$FZF_MODUS_COLOR" \
+  --bind "$start_bind" \
+  --bind "change:reload(\"$SELF\" --_list search {q})" \
+  --bind "alt-1:execute-silent(printf ready > \"$state_file\")+unbind(change)+enable-search+change-prompt(worktree frontier > )+reload(\"$SELF\" --_list ready)" \
+  --bind "alt-2:execute-silent(printf triage > \"$state_file\")+unbind(change)+enable-search+change-prompt(triage > )+reload(\"$SELF\" --_list triage)" \
+  --bind "alt-3:execute-silent(printf systems > \"$state_file\")+unbind(change)+enable-search+change-prompt(systems > )+reload(\"$SELF\" --_list systems)" \
+  --bind "alt-4:execute-silent(printf all > \"$state_file\")+unbind(change)+enable-search+change-prompt(all > )+reload(\"$SELF\" --_list all)" \
+  --bind "alt-5:execute-silent(printf terms > \"$state_file\")+unbind(change)+enable-search+change-prompt(terms > )+reload(\"$SELF\" --_list terms)" \
+  --bind "alt-6:execute-silent(printf docs > \"$state_file\")+unbind(change)+enable-search+change-prompt(adr/req > )+reload(\"$SELF\" --_list docs)" \
+  --bind "alt-7:execute-silent(printf affected > \"$state_file\")+unbind(change)+enable-search+change-prompt(affected > )+reload(\"$SELF\" --_list affected)" \
+  --bind "alt-8:execute(\"$SELF\" --_files)" \
+  --bind "alt-s:execute-silent(printf search > \"$state_file\")+rebind(change)+disable-search+change-prompt(fts5 > )+reload(\"$SELF\" --_list search {q})" \
+  --bind "enter:execute(\"$SELF\" --_at {9} --_edit {1} {2} {3})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
+  --bind "alt-x:execute-silent(\"$SELF\" --_at {9} --_claim {1} {2} {3})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
+  --bind "alt-t:execute(\"$SELF\" --_at {9} --_triage {1} {2})+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
+  --bind "alt-n:execute(\"$SELF\" --_new)+reload(\"$SELF\" --_reload \"$state_file\" {q})" \
+  --bind "alt-p:preview(\"$SELF\" --_at {9} --_context {1} {2} {6})" \
+  --bind "alt-m:preview(\"$SELF\" --_at {9} --_map)" \
+  --bind "alt-y:execute-silent(\"$SELF\" --_yank {1})" \
+  || true
