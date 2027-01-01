@@ -2,8 +2,9 @@ id: ISS-20270101-8bce
 type: issue
 kind: task
 title: Make Terms global
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 description: |
   ## What to build
@@ -21,4 +22,4 @@ acceptance_criteria:
   - text: Tests show only referenced Terms in context and demonstrate that unknown bolded Terms and avoided synonyms still trigger configured glossary diagnostics. Record a passing mise run check after syncing affected examples.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:04:57Z
