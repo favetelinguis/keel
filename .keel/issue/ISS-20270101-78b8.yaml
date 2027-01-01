@@ -1,0 +1,31 @@
+id: ISS-20270101-78b8
+type: issue
+kind: task
+title: Adopt Matt Pocock’s ADR format and Git-backed lifecycle
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+blocked_by:
+  - ISS-20270101-2d33
+  - ISS-20270101-1776
+description: |
+  ## What to build
+
+  Record current decisions directly on one or more declared Systems, discoverable without a Requirement. Use the parent’s pinned Matt Pocock format, optional Considered Options and Consequences, conversational confirmation and three qualification criteria. Replace a changed decision, explain the old approach in the new record and remove the old one; Git keeps history.
+
+  Remove draft/accepted state, acceptance metadata, seals and Git immutability comparison, supersession, sources, obsolete flags, checks and projections. Retain Git diff/base support. Contract the shared membership refactor by deleting obsolete singular machinery after its consumers move. Convert Keel's own ADRs in this slice: retain only current qualifying decisions, revise conflicting knowledge and remove the Seal Term. Keep fixtures and embedded examples green; no compatibility loader.
+
+  ## Parent outcomes covered
+
+  Closes stories 6–7 (direct decisions and replacement), AC 3, 6 and 7 including the combined membership and integrity evidence from earlier slices. Contributes to AC 1, 14 and 15.
+acceptance_criteria:
+  - text: CLI tests round-trip minimal and extended ADRs with one or several Systems, including a decision with no matching Requirement. Reject missing, duplicate and undeclared members, including an empty catalog. Verify any-member filtering, unique results, YAML, show, list, search and context alongside the Requirement cases.
+    done: false
+  - text: Commit an ADR baseline in a temporary repo, replace it and remove the old record. Check passes, Git can retrieve the old text, and only the new decision appears in current search and context after incremental sync and rebuild.
+    done: false
+  - text: Tests confirm obsolete lifecycle commands, flags, sources and input fields are unavailable or rejected, with no residual status, supersession or Seal metadata in templates, projections or help. Git diff/base behavior still works.
+    done: false
+  - text: Combined regression tests preserve invalid-structure, dangling-reference, glossary and topology checks at configured severities. Record successful rebuilt CLI validation of the rewritten Store and mise run check without anchor or immutability checks.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z

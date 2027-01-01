@@ -1,0 +1,24 @@
+id: ISS-20270101-8bce
+type: issue
+kind: task
+title: Make Terms global
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+description: |
+  ## What to build
+
+  Remove System membership from Term authoring, validation, storage, Index projection and output. A Term is shared vocabulary, not a record automatically included in every Context Packet. Preserve avoid synonyms, glossary diagnostics, canonical lookup and reference-driven extraction. Align the embedded and installed authoring examples now; the final workflow review is separate.
+
+  ## Parent outcomes covered
+
+  Closes story 2 and the Term portion of AC 4. Contributes to AC 7 (glossary) and 8 (referenced Terms).
+acceptance_criteria:
+  - text: Black-box tests create and edit a Term without Systems and resolve it through canonical lookup and synonym-aware search. The definition and avoid list survive apply and Index rebuild.
+    done: false
+  - text: CLI tests reject --system and obsolete membership YAML on Terms without a partial save. Help, templates, persisted records and structured output no longer imply a Term owner.
+    done: false
+  - text: Tests show only referenced Terms in context and demonstrate that unknown bolded Terms and avoided synonyms still trigger configured glossary diagnostics. Record a passing mise run check after syncing affected examples.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z

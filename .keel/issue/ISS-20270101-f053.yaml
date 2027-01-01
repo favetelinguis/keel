@@ -1,0 +1,26 @@
+id: ISS-20270101-f053
+type: issue
+kind: spike
+title: 'Research: Cross-cutting Requirements and the boundary with design and contribution guidance'
+status: closed
+triage: needs-triage
+system: model
+comments:
+  - author: pi
+    body: 'arc42 §8 recommends documenting a shared concept once, explicitly distinguishing all building blocks from a subset (logging vs security). §§2 and 10 separate constraints and quality outcomes from solution patterns. OWASP illustrates concrete logging outcomes, including excluding raw access tokens. Kubernetes defines reusable security standards separately from where they apply; GitHub describes contribution guidelines as instructions for contributors. Keel implication for discussion: distinguish what must hold, where it applies, why a design was chosen, and how to contribute. No schema decision.'
+    created_at: 2027-01-01T10:25:44Z
+  - author: pi
+    body: |-
+      sources[]:
+      - https://docs.arc42.org/section-8/ (shared concepts)
+      - https://docs.arc42.org/section-2/ (constraints)
+      - https://docs.arc42.org/section-10/ (quality requirements)
+      - https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html (logging outcomes)
+      - https://kubernetes.io/docs/concepts/security/pod-security-standards/ (profiles)
+      - https://kubernetes.io/docs/concepts/security/pod-security-admission/ (applicability)
+      - https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions/setting-guidelines-for-repository-contributors (contributor procedures)
+    created_at: 2027-01-01T10:26:09Z
+close_reason: Research recorded; applicability model remains open for design discussion.
+closed_at: 2027-01-01T10:26:09Z
+created_at: 2027-01-01T10:25:34Z
+updated_at: 2027-01-01T10:26:09Z

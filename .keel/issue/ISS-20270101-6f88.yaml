@@ -1,0 +1,28 @@
+id: ISS-20270101-6f88
+type: issue
+kind: task
+title: Allow Systems to exist before implementation
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+description: |
+  ## What to build
+
+  Allow active Systems to describe ownership and directed contracts in a repository with no code or placeholder paths. Keep optional scope useful for navigation: validate real files, directories, globs and submodules against disk, not Git tracking. Reuse the same local rules on writes and check. Explain excluded .keel and .git paths and how to fix or omit scope. Preserve the existing topology and deprecation policies; do not require a fully consistent graph before every individual write.
+
+  Keep help, templates and directly affected skill examples usable. The complete planning scenario with the new Requirement and ADR formats belongs to the context integration slice.
+
+  ## Parent outcomes covered
+
+  Closes stories 1 (planning) and 11 (diagnostics), AC 2. Contributes to AC 1 (empty repository) and 7 (topology).
+acceptance_criteria:
+  - text: In a new temporary Git repo, CLI tests initialize Keel, create scope-free active Systems with a contract, and show both directions through map/System context as applicable. Check passes without creating placeholder files.
+    done: false
+  - text: Table-driven CLI tests exercise omitted scope, valid tracked and untracked paths, directories, globs and submodules, and reject malformed, unmatched, .git and .keel scopes through new, update and apply. Errors name the path and remedy; failed writes leave prior YAML intact or no new record.
+    done: false
+  - text: Tests remove a previously valid path, observe check fail and restore validity by correcting or clearing scope. Dangling contracts, self-edges, cycles and overlaps retain their configured checks, including during coordinated edits.
+    done: false
+  - text: Record passing CLI tests and mise run check with current examples and installed steering in sync.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z

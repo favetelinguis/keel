@@ -1,0 +1,28 @@
+id: ISS-20270101-3fe8
+type: issue
+kind: task
+title: Report knowledge changes separately from implementation impact
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+blocked_by:
+  - ISS-20270101-4f43
+description: |
+  ## What to build
+
+  Make affected and diff context useful when the tracked diff changes System, Requirement, ADR or Term records. Distinguish changed knowledge and its real System associations from code ownership and one-hop downstream impact. Cover additions, modifications, membership changes and deletions using the relevant side of the diff. A global Term must not imply a change to every System. Do not pass .keel paths through ordinary scope matching.
+
+  Keep existing staged, unstaged and explicit-base behavior. Choose a concise representation consistent across supported output formats; no new graph or maintained links.
+
+  ## Parent outcomes covered
+
+  Closes story 13 and AC 10 (knowledge-only and mixed impact).
+acceptance_criteria:
+  - text: From a committed fixture, put only a System summary edit in the Git staging area. CLI tests show the changed record and System in affected and relevant nonempty context --diff, without claiming an implementation edit.
+    done: false
+  - text: Tests cover tracked additions, unstaged changes, membership changes and deletions of shared knowledge, including an ADR removed from the current Store. Verify correct associations, no duplicate records and no invented ownership for global Terms.
+    done: false
+  - text: Mixed diffs and explicit --base tests distinguish code impact, downstream dependents and changed knowledge across supported human, JSON and TSV views. Record passing mise run check.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:19Z

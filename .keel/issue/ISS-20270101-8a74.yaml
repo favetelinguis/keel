@@ -1,0 +1,26 @@
+id: ISS-20270101-8a74
+type: issue
+kind: task
+title: Fix concurrent cold Index initialization
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+description: |
+  ## What to build
+
+  Make simultaneous CLI readers safe on the same populated Store, including first use, schema mismatch and incremental sync. Distinguish contention from corruption; a failed open or sync must not remove another reader's live Index or WAL files. Preserve automatic rebuild from canonical YAML, pure-Go SQLite and CGO-disabled builds. No manual sync, agent-side sequencing or new service.
+
+  Reproduce at the process boundary, not just concurrent calls to the in-process CLI helper. Use only disposable Git repositories. Reset a fixture's Index only after its readers exit. Never remove a user's Index.
+
+  ## Parent outcomes covered
+
+  Closes story 15 (concurrent readers), the cache recovery part of story 16 and AC 11. Store integrity is covered separately.
+acceptance_criteria:
+  - text: A Go regression test starts separate context --system <slug>, list --type term --tsv and search <known-term> processes together on a populated temporary Store. Across repeated cold and warm runs every process exits zero, returns the expected records and emits no busy or I/O errors.
+    done: false
+  - text: CLI tests rebuild missing and obsolete Index versions without user intervention, then find a changed record via incremental sync. Compare canonical YAML before and after read/rebuild trials and confirm a subsequent reader still succeeds.
+    done: false
+  - text: Record the process-test results and a passing mise run check, including the static build and race tests.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z

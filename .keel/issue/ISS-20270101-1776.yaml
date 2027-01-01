@@ -1,0 +1,31 @@
+id: ISS-20270101-1776
+type: issue
+kind: task
+title: Replace anchored Requirements with binding System-based rules
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+blocked_by:
+  - ISS-20270101-6f88
+  - ISS-20270101-2d33
+description: |
+  ## What to build
+
+  Require one or more distinct declared Systems, title and summary. Keep optional flow, must and dont and active/deprecated behavior. Remove level, verification, implemented_by, verified_by, Requirement scope, derived_from and sources from every surface, plus obsolete symbol checks, policy, ranking and --review. Use System membership for discovery and impact. Keep ordinary diff review and Issue acceptance evidence.
+
+  Convert Keel's Requirements in the same change. Retain binding behavior, qualities and architectural constraints; move useful preferences and contributor procedures to their existing homes rather than inventing a new entity. Adapt inline examples, review guidance and tests immediately. Do not retain obsolete Requirement links to bridge the interval before independent ADR retrieval lands.
+
+  ## Parent outcomes covered
+
+  Closes stories 3–5 (binding shared rules and membership errors for Requirements), 14 (ordinary review) and AC 5. Contributes to AC 1, 3, 7, 9 and 14. The ADR slice completes membership and integrity checks across both types.
+acceptance_criteria:
+  - text: CLI tests create a summary-only rule before code exists and round-trip a structured rule via edit/apply. Missing membership, an empty System catalog, duplicates and unknown slugs fail with actionable diagnostics and no invalid write.
+    done: false
+  - text: Tests show a shared rule exactly once from either member via context and filtered list/search, not an unrelated third or a contract alone. Deprecated rules are excluded from active matches. Verify YAML, human, JSON and TSV projections.
+    done: false
+  - text: Tests reject retired authoring fields, flags and context --review. Check no longer demands evidence or symbols. Templates, help, output, policy and current review examples do not depend on removed fields.
+    done: false
+  - text: Demonstrate file and diff discovery via System scope only. Record the disposition of existing Keel Requirements, a successful rebuilt CLI check and passing mise run check with synced examples.
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z

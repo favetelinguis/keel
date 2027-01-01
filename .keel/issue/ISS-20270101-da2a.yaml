@@ -1,0 +1,28 @@
+id: ISS-20270101-da2a
+type: issue
+kind: task
+title: Verify the complete self-hosted cutover
+status: open
+triage: ready-for-agent
+parent: ISS-20270101-0162
+blocked_by:
+  - ISS-20270101-6df1
+description: |
+  ## What to build
+
+  Use the rebuilt CLI to audit Keel as a real consumer after all slices land. Verify that current documentation is readable and binding, retired schema and commands are gone, and the repository validates itself from a fresh cache. Resolve residual inconsistencies without adding compatibility paths or touching consumer repositories. Do not erase historical Issue prose solely because it mentions the former design.
+
+  Separate command evidence from editorial findings. This is the final integration check, not a substitute for green intermediate changes.
+
+  ## Parent outcomes covered
+
+  Closes stories 16 (combined Store and Index integrity) and 18 (self-hosting), AC 13 (automated verification) and 14 (editorial audit). Verify the earlier slices’ evidence for all remaining parent criteria.
+acceptance_criteria:
+  - text: 'Automated: record results of mise run check, go run ./cmd/keel check and go run ./cmd/keel affected on the converted tree. Build, lint, race tests and validation pass. Confirm clean bootstrap and working list, search and context in a disposable copy with no Index.'
+    done: false
+  - text: 'Editorial: record a review of retained Requirements and ADRs against the binding-rule boundary and Matt’s three criteria. Verify explicit memberships, current decisions, no obsolete Seal Term, no legacy schema or bypass, and no placeholder paths.'
+    done: false
+  - text: 'Editorial: compare pre-cutover Issue history and relationships to the converted Store, accounting for legitimate work since then. Record any corrections and verify coverage of all 18 parent stories and 15 criteria from the child evidence.'
+    done: false
+created_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:03:08Z
