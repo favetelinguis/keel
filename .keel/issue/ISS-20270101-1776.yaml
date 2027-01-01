@@ -2,8 +2,9 @@ id: ISS-20270101-1776
 type: issue
 kind: task
 title: Replace anchored Requirements with binding System-based rules
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-6f88
@@ -28,4 +29,4 @@ acceptance_criteria:
   - text: Demonstrate file and diff discovery via System scope only. Record the disposition of existing Keel Requirements, a successful rebuilt CLI check and passing mise run check with synced examples.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:23:08Z
