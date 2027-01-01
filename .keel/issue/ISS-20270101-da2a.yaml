@@ -2,8 +2,9 @@ id: ISS-20270101-da2a
 type: issue
 kind: task
 title: Verify the complete self-hosted cutover
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-6df1
@@ -25,4 +26,4 @@ acceptance_criteria:
   - text: 'Editorial: compare pre-cutover Issue history and relationships to the converted Store, accounting for legitimate work since then. Record any corrections and verify coverage of all 18 parent stories and 15 criteria from the child evidence.'
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T12:15:57Z
