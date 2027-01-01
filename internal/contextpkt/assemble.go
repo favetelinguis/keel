@@ -67,15 +67,16 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	direct := make(map[string]bool) // only directly selected Systems grant membership
 
 	useDiff := req.Diff || strings.TrimSpace(req.BaseRef) != ""
-	effectivePaths := append([]string(nil), req.ForPaths...)
+	var changedPaths []string
+	var knowledge []check.KnowledgeChange
 	if useDiff {
-		changed, err := check.GitChangedFiles(st.RootDir(), req.BaseRef)
+		changedPaths, knowledge, err = check.GitImpact(st.RootDir(), req.BaseRef)
 		if err != nil {
 			return Packet{}, err
 		}
-		for _, p := range changed {
-			if !slices.Contains(effectivePaths, p) {
-				effectivePaths = append(effectivePaths, p)
+		for _, c := range knowledge {
+			for _, slug := range c.Systems {
+				direct[slug] = true
 			}
 		}
 		if base := strings.TrimSpace(req.BaseRef); base != "" {
@@ -85,7 +86,8 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		}
 	}
 
-	if len(effectivePaths) > 0 && len(systems) > 0 {
+	implementation := make(map[string]bool)
+	if len(changedPaths)+len(req.ForPaths) > 0 && len(systems) > 0 {
 		tree, err := check.ScanRepoTree(st.RootDir())
 		if err != nil {
 			return Packet{}, err
@@ -94,7 +96,11 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 			if s.Status != model.SystemStatusActive {
 				continue
 			}
-			if slices.ContainsFunc(effectivePaths, func(p string) bool { return tree.Owns(s.Scope, p) }) {
+			owns := func(p string) bool { return tree.Owns(s.Scope, p) }
+			if slices.ContainsFunc(changedPaths, owns) {
+				implementation[s.Slug] = true
+				direct[s.Slug] = true
+			} else if slices.ContainsFunc(req.ForPaths, owns) {
 				direct[s.Slug] = true
 			}
 		}
@@ -144,6 +150,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 			continue
 		}
 		sum := summarizeSystem(s)
+		sum.Implementation = implementation[s.Slug]
 		sum.UsedBy = model.UsedBy(systems, s.Slug)
 		summaries = append(summaries, sum)
 	}
@@ -161,12 +168,13 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 	}
 
 	return Packet{
-		Heading:      heading,
-		Systems:      summaries,
-		Requirements: ranked,
-		ADRs:         adrSummaries,
-		Terms:        referencedTerms,
-		BudgetTokens: budget,
+		Heading:          heading,
+		KnowledgeChanges: knowledge,
+		Systems:          summaries,
+		Requirements:     ranked,
+		ADRs:             adrSummaries,
+		Terms:            referencedTerms,
+		BudgetTokens:     budget,
 	}, nil
 }
 

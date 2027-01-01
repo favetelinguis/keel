@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/favetelinguis/keel/internal/check"
 	"github.com/favetelinguis/keel/internal/model"
 )
 
@@ -35,23 +36,25 @@ type TermDefinition struct {
 
 // SystemSummary is a System with its 1-hop contracts, as rendered in a packet.
 type SystemSummary struct {
-	ID        string             `json:"id"`
-	Slug      string             `json:"slug"`
-	Title     string             `json:"title"`
-	Summary   string             `json:"summary"`
-	Scope     []string           `json:"scope,omitempty"`
-	DependsOn []model.Dependency `json:"depends_on,omitempty"`
-	UsedBy    []model.Dependency `json:"used_by,omitempty"`
+	ID             string             `json:"id"`
+	Slug           string             `json:"slug"`
+	Title          string             `json:"title"`
+	Summary        string             `json:"summary"`
+	Scope          []string           `json:"scope,omitempty"`
+	DependsOn      []model.Dependency `json:"depends_on,omitempty"`
+	UsedBy         []model.Dependency `json:"used_by,omitempty"`
+	Implementation bool               `json:"implementation,omitempty"`
 }
 
 // Packet holds the assembled Context Packet before budget rendering.
 type Packet struct {
-	Heading      string              `json:"heading,omitempty"`
-	Systems      []SystemSummary     `json:"systems,omitempty"`
-	Requirements []RankedRequirement `json:"requirements"`
-	ADRs         []ADRSummary        `json:"adrs,omitempty"`
-	Terms        []TermDefinition    `json:"terms,omitempty"`
-	BudgetTokens int                 `json:"budget_tokens"`
+	Heading          string                  `json:"heading,omitempty"`
+	KnowledgeChanges []check.KnowledgeChange `json:"knowledge_changes,omitempty"`
+	Systems          []SystemSummary         `json:"systems,omitempty"`
+	Requirements     []RankedRequirement     `json:"requirements"`
+	ADRs             []ADRSummary            `json:"adrs,omitempty"`
+	Terms            []TermDefinition        `json:"terms,omitempty"`
+	BudgetTokens     int                     `json:"budget_tokens"`
 }
 
 // RenderedPacket holds the final budgeted text and accounting metadata.
@@ -154,15 +157,16 @@ func Render(pkt Packet) RenderedPacket {
 	sysModes := full(len(pkt.Systems))
 	adrModes := full(len(pkt.ADRs))
 	termModes := full(len(pkt.Terms))
+	changeModes := full(len(pkt.KnowledgeChanges))
 
-	text := buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
+	text := buildPacketText(pkt, sysModes, reqModes, adrModes, termModes, changeModes)
 	tokens := EstimateTokens(text)
 
 	// Degrade lowest-priority content first so ADRs and Terms never starve Requirements.
 	degrade := func(m []renderMode, to renderMode, keep int) {
 		for i := len(m) - 1; i >= keep && tokens > budget; i-- {
 			m[i] = to
-			text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
+			text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes, changeModes)
 			tokens = EstimateTokens(text)
 		}
 	}
@@ -174,11 +178,13 @@ func Render(pkt Packet) RenderedPacket {
 	degrade(reqModes, renderOmitted, 1)
 	degrade(sysModes, renderCompact, 0)
 	degrade(sysModes, renderOmitted, 1)
+	degrade(changeModes, renderCompact, 0)
+	degrade(changeModes, renderOmitted, 1)
 
 	// Prefer keeping records and actionable notices over the selector heading.
 	if tokens > budget && pkt.Heading != "" {
 		pkt.Heading = ""
-		text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes)
+		text = buildPacketText(pkt, sysModes, reqModes, adrModes, termModes, changeModes)
 		tokens = EstimateTokens(text)
 	}
 
@@ -187,7 +193,7 @@ func Render(pkt Packet) RenderedPacket {
 	if tokens > budget {
 		clear(sysModes)
 		clear(reqModes)
-		count := len(pkt.Systems) + len(pkt.Requirements) + len(pkt.ADRs) + len(pkt.Terms)
+		count := len(pkt.Systems) + len(pkt.Requirements) + len(pkt.ADRs) + len(pkt.Terms) + len(pkt.KnowledgeChanges)
 		text = fmt.Sprintf("%d records omitted; raise --budget\n", count)
 		tokens = EstimateTokens(text)
 		if tokens > budget {
@@ -230,9 +236,13 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []renderMod
 	b.WriteString("## Systems\n")
 	omitted, first := 0, ""
 	for i, s := range systems {
+		var label string
+		if s.Implementation {
+			label = " [implementation]"
+		}
 		switch modes[i] {
 		case renderFull:
-			_, _ = fmt.Fprintf(b, "- %s: %s — %s\n", s.Slug, s.Title, s.Summary)
+			_, _ = fmt.Fprintf(b, "- %s: %s — %s%s\n", s.Slug, s.Title, s.Summary, label)
 			if len(s.Scope) > 0 {
 				_, _ = fmt.Fprintf(b, "  scope: %s\n", strings.Join(s.Scope, ", "))
 			}
@@ -243,7 +253,7 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []renderMod
 				_, _ = fmt.Fprintf(b, "  <- %s: %s\n", d.System, d.Contract)
 			}
 		case renderCompact:
-			_, _ = fmt.Fprintf(b, "- %s", s.Slug)
+			_, _ = fmt.Fprintf(b, "- %s%s", s.Slug, label)
 			for _, group := range []struct {
 				arrow string
 				edges []model.Dependency
@@ -270,13 +280,27 @@ func writeSystems(b *strings.Builder, systems []SystemSummary, modes []renderMod
 	}
 }
 
-func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []renderMode) string {
+func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes, changeModes []renderMode) string {
 	var b strings.Builder
 	if pkt.Heading != "" {
 		b.WriteString(pkt.Heading)
 		b.WriteString("\n\n")
 	}
 
+	var labels map[string]string
+	if len(pkt.KnowledgeChanges) > 0 {
+		inline := make(map[string]bool)
+		for i, r := range pkt.Requirements {
+			inline[r.Requirement.ID] = reqModes[i] != renderOmitted
+		}
+		for i, a := range pkt.ADRs {
+			inline[a.ID] = adrModes[i] != renderOmitted
+		}
+		for i, t := range pkt.Terms {
+			inline[t.ID] = termModes[i] != renderOmitted
+		}
+		labels = writeKnowledgeChanges(&b, pkt.KnowledgeChanges, changeModes, inline)
+	}
 	writeSystems(&b, pkt.Systems, sysModes)
 
 	omittedCount := 0
@@ -289,9 +313,9 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 		for i, r := range pkt.Requirements {
 			switch reqModes[i] {
 			case renderFull:
-				writeFullReq(&b, r)
+				writeFullReq(&b, r, labels[r.Requirement.ID])
 			case renderCompact:
-				writeCompactReq(&b, r)
+				writeCompactReq(&b, r, labels[r.Requirement.ID])
 			case renderOmitted:
 				omittedCount++
 				if firstOmittedID == "" {
@@ -313,9 +337,9 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 		for i, a := range pkt.ADRs {
 			switch adrModes[i] {
 			case renderFull:
-				_, _ = fmt.Fprintf(&b, "- %s: %s — %s\n", a.ID, a.Title, a.Rationale)
+				_, _ = fmt.Fprintf(&b, "- %s: %s%s — %s\n", a.ID, a.Title, labels[a.ID], a.Rationale)
 			case renderCompact:
-				_, _ = fmt.Fprintf(&b, "- %s: %s\n", a.ID, a.Title)
+				_, _ = fmt.Fprintf(&b, "- %s: %s%s\n", a.ID, a.Title, labels[a.ID])
 			case renderOmitted:
 				omittedADRs++
 				if firstADR == "" {
@@ -337,13 +361,17 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 		for i, t := range pkt.Terms {
 			switch termModes[i] {
 			case renderFull:
-				_, _ = fmt.Fprintf(&b, "- %s **%s**: %s\n", t.ID, t.Name, t.Definition)
+				_, _ = fmt.Fprintf(&b, "- %s **%s**%s: %s\n", t.ID, t.Name, labels[t.ID], t.Definition)
 			case renderCompact:
 				def := strings.TrimSpace(t.Definition)
 				if len(def) > 60 {
 					def = strings.TrimSpace(def[:57]) + "..."
 				}
-				_, _ = fmt.Fprintf(&b, "- **%s**: %s\n", t.Name, def)
+				if label := labels[t.ID]; label != "" {
+					_, _ = fmt.Fprintf(&b, "- %s **%s**%s: %s\n", t.ID, t.Name, label, def)
+				} else {
+					_, _ = fmt.Fprintf(&b, "- **%s**: %s\n", t.Name, def)
+				}
 			case renderOmitted:
 				omittedTerms++
 				if firstTerm == "" {
@@ -359,9 +387,43 @@ func buildPacketText(pkt Packet, sysModes, reqModes, adrModes, termModes []rende
 	return strings.TrimRightFunc(b.String(), unicode.IsSpace) + "\n"
 }
 
-func writeFullReq(b *strings.Builder, r RankedRequirement) {
+// Show each changed record once: annotate current context inline and give
+// changes without a visible body (including deletions) their own section.
+func writeKnowledgeChanges(b *strings.Builder, changes []check.KnowledgeChange, modes []renderMode, inline map[string]bool) map[string]string {
+	labels := make(map[string]string)
+	wroteHeader := false
+	omitted := 0
+	for i, c := range changes {
+		if inline[c.ID] {
+			labels[c.ID] = " (knowledge: " + c.Change + c.AssociationSuffix() + ")"
+			continue
+		}
+		if !wroteHeader {
+			b.WriteString("## Knowledge Changes\n")
+			wroteHeader = true
+		}
+		if modes[i] == renderOmitted {
+			omitted++
+			continue
+		}
+		_, _ = fmt.Fprintf(b, "- %s %s%s", c.Change, c.ID, c.AssociationSuffix())
+		if modes[i] == renderFull {
+			_, _ = fmt.Fprintf(b, ": %s", c.Title)
+		}
+		b.WriteString("\n")
+	}
+	if omitted > 0 {
+		_, _ = fmt.Fprintf(b, "+%d knowledge changes omitted; run keel affected or raise --budget\n", omitted)
+	}
+	if wroteHeader {
+		b.WriteString("\n")
+	}
+	return labels
+}
+
+func writeFullReq(b *strings.Builder, r RankedRequirement, label string) {
 	req := r.Requirement
-	_, _ = fmt.Fprintf(b, "### %s: %s\n", req.ID, req.Title)
+	_, _ = fmt.Fprintf(b, "### %s: %s%s\n", req.ID, req.Title, label)
 	_, _ = fmt.Fprintf(b, "%s\n", strings.TrimSpace(req.Summary))
 	if len(req.Flow) > 0 {
 		b.WriteString("Flow: ")
@@ -376,11 +438,11 @@ func writeFullReq(b *strings.Builder, r RankedRequirement) {
 	}
 }
 
-func writeCompactReq(b *strings.Builder, r RankedRequirement) {
+func writeCompactReq(b *strings.Builder, r RankedRequirement, label string) {
 	req := r.Requirement
 	sum := strings.TrimSpace(req.Summary)
 	if len(sum) > 80 {
 		sum = strings.TrimSpace(sum[:77]) + "..."
 	}
-	_, _ = fmt.Fprintf(b, "- %s: %s — %s\n", req.ID, req.Title, sum)
+	_, _ = fmt.Fprintf(b, "- %s: %s%s — %s\n", req.ID, req.Title, label, sum)
 }

@@ -79,7 +79,7 @@ func newContextCommand(opts Options) *cobra.Command {
 				_, _ = fmt.Fprint(opts.Stdout, "No active systems.\n")
 				return nil
 			}
-			if len(pkt.Requirements) == 0 && len(pkt.ADRs) == 0 && len(pkt.Systems) == 0 {
+			if len(pkt.Requirements)+len(pkt.ADRs)+len(pkt.Systems)+len(pkt.KnowledgeChanges) == 0 {
 				_, _ = fmt.Fprint(opts.Stdout, "No matching active requirements.\n")
 				return nil
 			}
@@ -90,7 +90,7 @@ func newContextCommand(opts Options) *cobra.Command {
 	}
 
 	cmd.Flags().StringSliceVar(&forPaths, "for", nil, "file path(s) to assemble context for (repeatable or comma-separated)")
-	cmd.Flags().BoolVar(&diffMode, "diff", false, "assemble context for files changed in Git diff")
+	cmd.Flags().BoolVar(&diffMode, "diff", false, "assemble context for implementation and knowledge changes in Git diff")
 	cmd.Flags().StringVar(&baseRef, "base", "", "git ref to diff against (implies --diff)")
 	cmd.Flags().StringVar(&issueID, "issue", "", "issue ID to dynamically assemble context for")
 	cmd.Flags().StringVar(&system, "system", "", "System slug to assemble contracts, active Requirements and current ADRs for")

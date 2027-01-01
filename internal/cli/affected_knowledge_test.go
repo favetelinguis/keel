@@ -1,0 +1,192 @@
+package cli_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestStagedSystemSummaryIsKnowledgeNotImplementation(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	writeRepoFile(t, repo, "worker.go", "package worker\n")
+	id := addSystem(t, repo, "worker", ".")
+	rule := extractID(t, mustCLI(t, repo, "new", "req", "Retain completed jobs",
+		"--system", "worker", "--summary", "Keep completed jobs available."), "REQ-")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "baseline")
+	mustCLI(t, repo, "update", id, "--summary", "Schedules and retries jobs.")
+	runGit(t, repo, "add", ".keel/system")
+
+	out := mustCLI(t, repo, "affected")
+	assertContains(t, out, id, "modified", "worker")
+	for _, absent := range []string{"direct", "downstream of", rule, "worker.go"} {
+		if strings.Contains(out, absent) {
+			t.Fatalf("knowledge-only change reported implementation impact %q:\n%s", absent, out)
+		}
+	}
+	out = mustCLI(t, repo, "context", "--diff")
+	assertContains(t, out, "## Knowledge Changes", id, "modified", "Schedules and retries jobs.", rule)
+}
+
+func TestKnowledgeDiffMembershipDeletionAndMixedImpact(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	writeRepoFile(t, repo, "worker.go", "package worker\n")
+	worker := addSystem(t, repo, "worker", ".")
+	for _, slug := range []string{"oldpeer", "newpeer", "frontend"} {
+		mustCLI(t, repo, "new", "system", slug, "--summary", "Owns "+slug+".")
+	}
+	mustCLI(t, repo, "update", "frontend", "--depends-on", "worker|Submits jobs")
+	shared := extractID(t, mustCLI(t, repo, "new", "req", "Retain completed jobs",
+		"--system", "worker", "--system", "oldpeer", "--summary", "Keep all completed jobs available."), "REQ-")
+	oldADR := extractID(t, mustCLI(t, repo, "new", "adr", "Dispatch synchronously",
+		"--system", "worker", "--system", "oldpeer", "--decision", "Use direct calls for the prototype."), "ADR-")
+	term := extractID(t, mustCLI(t, repo, "new", "term", "Receipt", "--definition", "Confirmation of a completed job."), "TERM-")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "baseline")
+
+	termPath := filepath.Join(".keel", "term", term+".yaml")
+	termYAML, err := os.ReadFile(filepath.Join(repo, termPath))
+	assertNoError(t, err)
+	writeRepoFile(t, repo, termPath, strings.Replace(string(termYAML), "Confirmation of a completed job.", "Confirmation that a job was accepted.", 1))
+	for _, command := range [][]string{{"affected"}, {"context", "--diff"}} {
+		out := mustCLI(t, repo, command...)
+		assertContains(t, out, term, "Receipt", "modified")
+		for _, absent := range []string{"worker", "oldpeer", "newpeer", "frontend", "## Systems", "implementation"} {
+			if strings.Contains(out, absent) {
+				t.Fatalf("global Term was given ownership by %v:\n%s", command, out)
+			}
+		}
+	}
+
+	mustCLI(t, repo, "update", shared, "--summary", "Keep recent completed jobs available.")
+	runGit(t, repo, "add", ".keel/req")
+	mustCLI(t, repo, "update", shared, "--system", "worker", "--system", "newpeer")
+	assertNoError(t, os.Remove(filepath.Join(repo, ".keel", "adr", oldADR+".yaml"))) // unstaged deletion
+	newADR := extractID(t, mustCLI(t, repo, "new", "adr", "Dispatch from a queue",
+		"--system", "worker", "--system", "newpeer", "--decision", "Use a durable queue so jobs survive restarts."), "ADR-")
+	runGit(t, repo, "add", ".keel/adr/"+newADR+".yaml") // only tracked additions count
+	writeRepoFile(t, repo, "worker.go", "package worker\n// Queued dispatch.\n")
+	writeRepoFile(t, repo, "untracked.go", "package worker\n")
+
+	type row struct {
+		ID, Change, System, Meta string
+		Systems                  []string
+		Before                   []string `json:"before_systems"`
+		After                    []string `json:"after_systems"`
+		Files                    []string `json:"matched_files"`
+		Downstream               []string `json:"downstream_of"`
+	}
+	expected := []row{
+		{ID: shared, Change: "modified", Before: []string{"oldpeer", "worker"}, After: []string{"newpeer", "worker"}, Systems: []string{"newpeer", "oldpeer", "worker"}},
+		{ID: oldADR, Change: "deleted", Before: []string{"oldpeer", "worker"}, Systems: []string{"oldpeer", "worker"}},
+		{ID: newADR, Change: "added", After: []string{"newpeer", "worker"}, Systems: []string{"newpeer", "worker"}},
+		{ID: term, Change: "modified"},
+	}
+	assertChanges := func(got map[string]row) {
+		t.Helper()
+		for _, want := range expected {
+			r := got[want.ID]
+			if r.Change != want.Change || !slices.Equal(r.Before, want.Before) || !slices.Equal(r.After, want.After) || !slices.Equal(r.Systems, want.Systems) {
+				t.Errorf("change %s = %+v, want %+v", want.ID, r, want)
+			}
+		}
+	}
+	byID := func(rows []row) map[string]row {
+		t.Helper()
+		got := make(map[string]row)
+		for _, r := range rows {
+			if _, ok := got[r.ID]; ok {
+				t.Fatalf("duplicate %s in %+v", r.ID, rows)
+			}
+			got[r.ID] = r
+		}
+		return got
+	}
+	verify := func(affectedArgs, contextArgs []string) {
+		t.Helper()
+		affected := func(flags ...string) string {
+			return mustCLI(t, repo, append(append([]string{"affected"}, affectedArgs...), flags...)...)
+		}
+		context := func(flags ...string) string {
+			return mustCLI(t, repo, append(append([]string{"context"}, contextArgs...), flags...)...)
+		}
+		var rows []row
+		assertNoError(t, json.Unmarshal([]byte(affected("--json")), &rows))
+		got := byID(rows)
+		assertChanges(got)
+		if len(got) != 6 || got[worker].Meta != "direct" || !slices.Equal(got[worker].Files, []string{"worker.go"}) || !slices.Equal(got[shared].Files, []string{"worker.go"}) {
+			t.Fatalf("wrong implementation impact: %+v", rows)
+		}
+		var downstream []row
+		for _, r := range rows {
+			if len(r.Downstream) > 0 {
+				downstream = append(downstream, r)
+			}
+		}
+		if len(downstream) != 1 || downstream[0].System != "frontend" || !slices.Equal(downstream[0].Downstream, []string{"worker"}) || len(downstream[0].Files) != 0 {
+			t.Fatalf("wrong downstream impact: %+v", downstream)
+		}
+		assertContains(t, affected(), "downstream of worker", "worker.go", "knowledge: modified [oldpeer, worker → newpeer, worker]", "knowledge: deleted [oldpeer, worker]")
+		assertContains(t, affected("--tsv"), "\tdirect\tworker\t", "\tused_by=worker\tfrontend\t",
+			"\timplementation;knowledge:modified\toldpeer,worker->newpeer,worker\t", "\tknowledge:deleted\toldpeer,worker\t", "\tknowledge:modified\t\tReceipt")
+
+		var payload struct {
+			Packet struct {
+				Changes []row `json:"knowledge_changes"`
+				Systems []struct {
+					Slug           string
+					Implementation bool
+				}
+			}
+		}
+		assertNoError(t, json.Unmarshal([]byte(context("--json")), &payload))
+		assertChanges(byID(payload.Packet.Changes))
+		var selected, implementation []string
+		for _, s := range payload.Packet.Systems {
+			selected = append(selected, s.Slug)
+			if s.Implementation {
+				implementation = append(implementation, s.Slug)
+			}
+		}
+		if !slices.Equal(selected, []string{"newpeer", "oldpeer", "worker"}) || !slices.Equal(implementation, []string{"worker"}) {
+			t.Fatalf("wrong context selection: %v (implementation %v)", selected, implementation)
+		}
+		out := context()
+		assertContains(t, out, "[implementation]", "<- frontend: Submits jobs", "deleted "+oldADR, "Use a durable queue", "Keep recent completed jobs available.")
+		for _, r := range expected {
+			if strings.Count(out, r.ID) != 1 {
+				t.Errorf("expected one mention of %s in:\n%s", r.ID, out)
+			}
+		}
+		if strings.Contains(out, "Use direct calls for the prototype.") {
+			t.Fatalf("deleted decision leaked into current rationale:\n%s", out)
+		}
+	}
+	verify(nil, []string{"--diff"})
+	runGit(t, repo, "add", "-u")
+	runGit(t, repo, "commit", "-qm", "mixed changes")
+	verify([]string{"--base", "HEAD^"}, []string{"--base", "HEAD^"})
+	tightArgs := []string{"context", "--base", "HEAD^", "--budget", "10"}
+	tight := mustCLI(t, repo, tightArgs...)
+	if len(tight) > 40 || !strings.Contains(tight, "omitted") || tight != mustCLI(t, repo, tightArgs...) {
+		t.Fatalf("knowledge diff did not produce bounded deterministic omissions: %q", tight)
+	}
+}
+
+func TestStagedKnowledgeAdditionSurvivesUnstagedRemoval(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "baseline")
+	term := extractID(t, mustCLI(t, repo, "new", "term", "Receipt", "--definition", "Confirmation of a completed job."), "TERM-")
+	path := ".keel/term/" + term + ".yaml"
+	runGit(t, repo, "add", path)
+	assertNoError(t, os.Remove(filepath.Join(repo, path)))
+	assertContains(t, mustCLI(t, repo, "affected"), term, "Receipt", "knowledge: added")
+	assertContains(t, mustCLI(t, repo, "context", "--diff"), "added "+term+": Receipt")
+}

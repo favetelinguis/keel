@@ -1,8 +1,6 @@
 package check
 
 import (
-	"fmt"
-	"os/exec"
 	"slices"
 	"sort"
 	"strings"
@@ -11,56 +9,40 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-// AffectedRecord is one affected record: an active Requirement or System.
+// AffectedRecord is a record with implementation impact, a knowledge change, or both.
 type AffectedRecord struct {
-	ID           string   `json:"id"`
-	Type         string   `json:"type"`
-	Status       string   `json:"status"`
-	Meta         string   `json:"meta,omitempty"`
-	Systems      []string `json:"systems,omitempty"`
-	System       string   `json:"system,omitempty"`
-	Title        string   `json:"title"`
-	MatchedFiles []string `json:"matched_files"`
-	DownstreamOf []string `json:"downstream_of,omitempty"`
+	ID            string   `json:"id"`
+	Type          string   `json:"type"`
+	Status        string   `json:"status"`
+	Meta          string   `json:"meta,omitempty"`
+	Systems       []string `json:"systems,omitempty"`
+	System        string   `json:"system,omitempty"`
+	Title         string   `json:"title"`
+	MatchedFiles  []string `json:"matched_files"`
+	DownstreamOf  []string `json:"downstream_of,omitempty"`
+	Change        string   `json:"change,omitempty"`
+	BeforeSystems []string `json:"before_systems,omitempty"`
+	AfterSystems  []string `json:"after_systems,omitempty"`
 }
 
-// GitChangedFiles returns sorted, deduplicated repo-relative paths from git diff --name-only.
-// When baseRef is empty, it unions staged (--cached) and unstaged working tree changes.
-// When baseRef is non-empty, it diffs against baseRef (including working tree changes).
-func GitChangedFiles(repoRoot, baseRef string) ([]string, error) {
-	seen := make(map[string]bool)
-	var cmds [][]string
-	if strings.TrimSpace(baseRef) != "" {
-		cmds = append(cmds, []string{"diff", "--name-only", "-z", strings.TrimSpace(baseRef)})
-	} else {
-		cmds = append(cmds,
-			[]string{"diff", "--name-only", "-z"},
-			[]string{"diff", "--name-only", "-z", "--cached"},
-		)
+// IncludeKnowledge annotates records already reported for implementation impact
+// and appends the remaining changes, keeping one row per record.
+func IncludeKnowledge(affected []AffectedRecord, changes []KnowledgeChange) []AffectedRecord {
+	byID := make(map[string]int, len(affected))
+	for i, r := range affected {
+		byID[r.ID] = i
 	}
-
-	for _, args := range cmds {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = repoRoot
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return nil, fmt.Errorf("git %s: %w (%s)", strings.Join(args, " "), err, strings.TrimSpace(string(out)))
+	for _, c := range changes {
+		i, ok := byID[c.ID]
+		if !ok {
+			i = len(affected)
+			affected = append(affected, AffectedRecord{ID: c.ID, Type: string(c.Type), Title: c.Title, MatchedFiles: []string{}})
 		}
-		// NUL-delimited paths are emitted verbatim, not quoted or C-escaped by Git.
-		for path := range strings.SplitSeq(string(out), "\x00") {
-			norm := NormalizeRepoPath(path)
-			if norm != "" {
-				seen[norm] = true
-			}
-		}
+		r := &affected[i]
+		r.Change, r.BeforeSystems, r.AfterSystems = c.Change, c.BeforeSystems, c.AfterSystems
+		r.Systems = c.Systems
 	}
-
-	files := make([]string, 0, len(seen))
-	for f := range seen {
-		files = append(files, f)
-	}
-	sort.Strings(files)
-	return files, nil
+	return affected
 }
 
 // FindAffectedRequirements matches active rules of directly affected Systems.

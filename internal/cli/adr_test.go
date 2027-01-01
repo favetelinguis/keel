@@ -117,8 +117,13 @@ func TestADRReplacementLeavesHistoryInGit(t *testing.T) {
 		t.Helper()
 		for _, args := range [][]string{{"search", "dispatch", "--type", "adr"}, {"context", "--system", "dispatcher"}, {"context", "--diff"}, {"context", "--base", base}} {
 			out := mustCLI(t, repo, args...)
-			if strings.Count(out, current) != 1 || strings.Contains(out, old) || strings.Contains(out, "Use direct calls for the prototype.") {
-				t.Fatalf("%v: want only the current decision:\n%s", args, out)
+			if strings.Count(out, current) != 1 || strings.Contains(out, "Use direct calls for the prototype.") {
+				t.Fatalf("%v: want only the current decision's rationale:\n%s", args, out)
+			}
+			if args[1] == "--diff" || args[1] == "--base" {
+				assertContains(t, out, "deleted "+old+" [dispatcher]")
+			} else if strings.Contains(out, old) {
+				t.Fatalf("%v: deleted decision leaked into current knowledge:\n%s", args, out)
 			}
 		}
 	}
