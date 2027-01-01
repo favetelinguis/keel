@@ -84,7 +84,7 @@ acceptance_criteria:
   - text: 'Automated: a fresh Git repo passes init, creation of active Systems with contracts and no scopes, creation of Requirements and ADRs, check, map and System context without any placeholder files; CLI tests assert the expected records and contracts.'
     done: false
   - text: 'Automated: CLI tests show omitted scope passes, explicit invalid, missing, .git and .keel scopes fail with corrective diagnostics and no invalid write via new/update/apply, and check catches a formerly valid path removed on disk.'
-    done: false
+    done: true
   - text: 'Automated: CLI tests round-trip one and several declared Systems on Requirements and ADRs, reject absent or invalid membership including an empty System catalog, and verify any-member filtering and unique results through persisted YAML, list, show and search.'
     done: false
   - text: 'Automated: Issue tests cover zero, one and several Systems, retrieval from every member and intact dependency, triage and acceptance behavior; Term tests cover global definitions, avoided synonyms and rejection of Term System membership.'
@@ -102,7 +102,7 @@ acceptance_criteria:
   - text: 'Automated: staged System-summary-only, shared record, global Term, deletion and mixed diffs identify changed knowledge separately from code impact. Tests verify associated Systems, no fabricated Term ownership, and nonempty relevant diff context for a System-only change.'
     done: false
   - text: 'Automated: repeated simultaneous context, list and search subprocesses on cold and warm disposable stores all exit zero with expected results, no busy/I/O failures and unchanged canonical records. A missing or obsolete Index rebuilds without manual sync.'
-    done: false
+    done: true
   - text: 'Automated: installation tests and a repeated go run ./cmd/keel install --force show embedded/installed parity, valid current command examples, preserved surrounding steering text and no dependency on --review or the removed authoring workflow.'
     done: false
   - text: 'Automated: run mise run check, go run ./cmd/keel check and go run ./cmd/keel affected on the converted Keel tree; record successful build, lint, race tests, Store validation and impact output using the new code.'
@@ -111,5 +111,9 @@ acceptance_criteria:
     done: false
   - text: 'Editorial review: compare the embedded ADR guidance to the pinned upstream format and inspect README, steering and skills. Record confirmation of exact template wording, conversational confirmation, replacement/deletion, inline Terms, progressive System/Requirement maintenance and ordinary diff review without a new bookkeeping workflow.'
     done: false
+comments:
+  - author: epic-coordinator
+    body: Verified staged slice outcomes for System scope writes/recovery and concurrent Index rebuild in ISS-20270101-6f88 and ISS-20270101-8a74. Term portion of AC 4 verified in ISS-20270101-8bce.
+    created_at: 2027-01-01T11:13:29Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T10:59:53Z
+updated_at: 2027-01-01T11:13:29Z
