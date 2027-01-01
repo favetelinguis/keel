@@ -4,7 +4,8 @@ kind: spike
 title: 'Research: Cross-cutting Requirements and the boundary with design and contribution guidance'
 status: closed
 triage: needs-triage
-system: model
+systems:
+  - model
 comments:
   - author: pi
     body: 'arc42 §8 recommends documenting a shared concept once, explicitly distinguishing all building blocks from a subset (logging vs security). §§2 and 10 separate constraints and quality outcomes from solution patterns. OWASP illustrates concrete logging outcomes, including excluding raw access tokens. Kubernetes defines reusable security standards separately from where they apply; GitHub describes contribution guidelines as instructions for contributors. Keel implication for discussion: distinguish what must hold, where it applies, why a design was chosen, and how to contribute. No schema decision.'

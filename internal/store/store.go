@@ -193,9 +193,20 @@ func LoadIssueFile(path string) (model.Issue, error) {
 	if err != nil {
 		return model.Issue{}, err
 	}
-	var iss model.Issue
-	if err := yaml.Unmarshal(data, &iss); err != nil {
+	iss, err := DecodeIssueYAML(data)
+	if err != nil {
 		return model.Issue{}, fmt.Errorf("parse issue %s: %w", path, err)
+	}
+	return iss, nil
+}
+
+// DecodeIssueYAML rejects unknown fields, including the retired singular system key.
+func DecodeIssueYAML(data []byte) (model.Issue, error) {
+	var iss model.Issue
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&iss); err != nil {
+		return model.Issue{}, err
 	}
 	return iss, nil
 }

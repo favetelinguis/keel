@@ -43,7 +43,7 @@ type Issue struct {
 	Status             string                `yaml:"status" json:"status"`
 	Triage             string                `yaml:"triage,omitempty" json:"triage,omitempty"`
 	Assignee           string                `yaml:"assignee,omitempty" json:"assignee,omitempty"`
-	System             string                `yaml:"system,omitempty" json:"system,omitempty"`
+	Systems            SystemMembership      `yaml:"systems,omitempty" json:"systems,omitempty"`
 	Labels             []string              `yaml:"labels,omitempty" json:"labels,omitempty"`
 	Parent             string                `yaml:"parent,omitempty" json:"parent,omitempty"`
 	BlockedBy          []string              `yaml:"blocked_by,omitempty" json:"blocked_by,omitempty"`
@@ -102,7 +102,7 @@ func (iss Issue) Validate(systems []string, pol Policy) error {
 		}
 	}
 
-	if err := ValidateSystem(iss.System, systems); err != nil {
+	if err := iss.Systems.Validate(systems, false); err != nil {
 		return err
 	}
 	if len(iss.Description) > MaxIssueDescriptionBytes {

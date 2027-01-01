@@ -97,8 +97,8 @@ func newShowCommand(opts Options) *cobra.Command {
 				if iss.Assignee != "" {
 					_, _ = fmt.Fprintf(opts.Stdout, "Assignee:   %s\n", iss.Assignee)
 				}
-				if iss.System != "" {
-					_, _ = fmt.Fprintf(opts.Stdout, "System:     %s\n", iss.System)
+				if len(iss.Systems) > 0 {
+					_, _ = fmt.Fprintf(opts.Stdout, "Systems:    %s\n", strings.Join(iss.Systems, ", "))
 				}
 				if len(iss.Labels) > 0 {
 					_, _ = fmt.Fprintf(opts.Stdout, "Labels:     %s\n", strings.Join(iss.Labels, ", "))

@@ -156,8 +156,8 @@ func applyRecordYAML(
 			resolveAction(existed), term.ID, term.Name, st.RelPath(path), term.ID), nil
 
 	case model.TypeIssue:
-		var iss model.Issue
-		if err := yaml.Unmarshal(data, &iss); err != nil {
+		iss, err := store.DecodeIssueYAML(data)
+		if err != nil {
 			return "", fmt.Errorf("parse issue YAML: %w", err)
 		}
 		if iss.ID == "" && ao.AllowGenerateID {

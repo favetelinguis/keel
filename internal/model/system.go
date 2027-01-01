@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"gopkg.in/yaml.v3"
 )
 
 // SystemStatus represents the lifecycle state of a System.
@@ -113,6 +115,56 @@ func UsedBy(systems []System, slug string) []Dependency {
 		}
 	}
 	return out
+}
+
+// SystemMembership names the Systems a record applies to.
+type SystemMembership []string
+
+// UnmarshalYAML requires a sequence of strings; yaml.v3 otherwise drops null entries.
+func (members *SystemMembership) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.SequenceNode {
+		return errors.New("systems must be a sequence of System slugs")
+	}
+	out := make(SystemMembership, 0, len(node.Content))
+	for i, item := range node.Content {
+		if item.ShortTag() != "!!str" {
+			return fmt.Errorf("systems[%d] must be a System slug (string)", i)
+		}
+		var slug string
+		if err := item.Decode(&slug); err != nil {
+			return err
+		}
+		out = append(out, slug)
+	}
+	*members = out
+	return nil
+}
+
+// Validate checks that memberships are distinct, declared System slugs.
+func (members SystemMembership) Validate(declared []string, required bool) error {
+	if len(members) == 0 && required {
+		if len(declared) == 0 {
+			return errors.New("systems requires at least one declared System; create one with `keel new system`")
+		}
+		return errors.New("systems requires at least one declared System slug")
+	}
+	seen := make(map[string]bool, len(members))
+	for i, slug := range members {
+		if !slugPattern.MatchString(slug) {
+			return fmt.Errorf("systems[%d]: invalid system slug %q: must be kebab-case", i, slug)
+		}
+		if seen[slug] {
+			return fmt.Errorf("systems[%d]: duplicate system %q", i, slug)
+		}
+		seen[slug] = true
+		if len(declared) == 0 {
+			return fmt.Errorf("systems[%d]: unknown system %q; create one with `keel new system`", i, slug)
+		}
+		if err := ValidateSystem(slug, declared); err != nil {
+			return fmt.Errorf("systems[%d]: %w", i, err)
+		}
+	}
+	return nil
 }
 
 // ValidateSystem checks that system names a declared System slug once any System exists.

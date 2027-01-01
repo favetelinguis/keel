@@ -73,7 +73,7 @@ func newSearchCommand(opts Options) *cobra.Command {
 						meta += "avoid=" + r.MatchedAvoid
 					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-						r.ID, r.Type, r.Kind, r.Status, meta, r.System, r.Title)
+						r.ID, r.Type, r.Kind, r.Status, meta, r.SystemColumn(), r.Title)
 				}
 				return nil
 			}
@@ -88,7 +88,7 @@ func newSearchCommand(opts Options) *cobra.Command {
 					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %s (avoid %q -> use %q)\n",
 						r.ID, r.Type, r.Title, r.MatchedAvoid, r.Title)
 				} else {
-					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %s\n", r.ID, r.Type, r.Title)
+					_, _ = fmt.Fprintf(opts.Stdout, "%-19s %-6s %s\n", r.ID, r.Type, titleWithSystems(r.Title, r.Systems))
 				}
 			}
 			if total > len(results) {

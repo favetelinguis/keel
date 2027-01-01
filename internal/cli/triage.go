@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -48,7 +49,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 						meta = fmt.Sprintf("%s (unblocks %d)", meta, item.TransitiveUnblocks)
 					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\t%s\n",
-						item.ID, item.Kind, item.Status, meta, item.System, item.Title)
+						item.ID, item.Kind, item.Status, meta, strings.Join(item.Systems, ","), item.Title)
 					return nil
 				}
 				if !ok {
@@ -56,7 +57,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 					return nil
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s  %s  (unblocks %d/%d, depth %d)\nNEXT: run `keel update %s --claim --actor <name>` to claim it.\n",
-					item.ID, item.Title, item.DirectUnblocks, item.TransitiveUnblocks, item.CriticalPathDepth, item.ID)
+					item.ID, titleWithSystems(item.Title, item.Systems), item.DirectUnblocks, item.TransitiveUnblocks, item.CriticalPathDepth, item.ID)
 				return nil
 			}
 
@@ -71,7 +72,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 			if tsv {
 				for _, it := range rep.NeedsTriage {
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\tneeds-triage\t%s\t%s\n",
-						it.ID, it.Kind, it.Status, it.System, it.Title)
+						it.ID, it.Kind, it.Status, strings.Join(it.Systems, ","), it.Title)
 				}
 				for _, it := range rep.NeedsInfo {
 					meta := "needs-info"
@@ -79,7 +80,7 @@ func newTriageCommand(opts Options) *cobra.Command {
 						meta = fmt.Sprintf("needs-info (+%d)", it.CommentsSinceTriage)
 					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\t%s\n",
-						it.ID, it.Kind, it.Status, meta, it.System, it.Title)
+						it.ID, it.Kind, it.Status, meta, strings.Join(it.Systems, ","), it.Title)
 				}
 				for _, it := range rep.ReadyForAgent {
 					meta := "ready-for-agent"
@@ -87,11 +88,11 @@ func newTriageCommand(opts Options) *cobra.Command {
 						meta = fmt.Sprintf("ready-for-agent (unblocks %d)", it.TransitiveUnblocks)
 					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\t%s\n",
-						it.ID, it.Kind, it.Status, meta, it.System, it.Title)
+						it.ID, it.Kind, it.Status, meta, strings.Join(it.Systems, ","), it.Title)
 				}
 				for _, it := range rep.ReadyForHuman {
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\tready-for-human\t%s\t%s\n",
-						it.ID, it.Kind, it.Status, it.System, it.Title)
+						it.ID, it.Kind, it.Status, strings.Join(it.Systems, ","), it.Title)
 				}
 				return nil
 			}
@@ -107,14 +108,14 @@ func newTriageCommand(opts Options) *cobra.Command {
 					len(rep.NeedsTriage), len(rep.NeedsInfo), activeInfo, len(rep.ReadyForAgent), len(rep.ReadyForHuman))
 				if nextItem, ok := g.NextFrontier(); ok {
 					_, _ = fmt.Fprintf(opts.Stdout, "next: %s %s (unblocks %d/%d, depth %d)\n",
-						nextItem.ID, nextItem.Title, nextItem.DirectUnblocks, nextItem.TransitiveUnblocks, nextItem.CriticalPathDepth)
+						nextItem.ID, titleWithSystems(nextItem.Title, nextItem.Systems), nextItem.DirectUnblocks, nextItem.TransitiveUnblocks, nextItem.CriticalPathDepth)
 				}
 				return nil
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "1. needs-triage (%d)\n", len(rep.NeedsTriage))
 			for _, it := range rep.NeedsTriage {
-				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s\n", it.ID, it.Title)
+				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s\n", it.ID, titleWithSystems(it.Title, it.Systems))
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "\n2. needs-info (%d)\n", len(rep.NeedsInfo))
@@ -123,18 +124,18 @@ func newTriageCommand(opts Options) *cobra.Command {
 				if it.HasNewActivity {
 					badge = fmt.Sprintf(" [NEW ACTIVITY +%d]", it.CommentsSinceTriage)
 				}
-				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s%s\n", it.ID, it.Title, badge)
+				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s%s\n", it.ID, titleWithSystems(it.Title, it.Systems), badge)
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "\n3. ready-for-agent Frontier (%d)\n", len(rep.ReadyForAgent))
 			for _, it := range rep.ReadyForAgent {
 				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s  (unblocks %d/%d, depth %d)\n",
-					it.ID, it.Title, it.DirectUnblocks, it.TransitiveUnblocks, it.CriticalPathDepth)
+					it.ID, titleWithSystems(it.Title, it.Systems), it.DirectUnblocks, it.TransitiveUnblocks, it.CriticalPathDepth)
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "\n4. ready-for-human (%d)\n", len(rep.ReadyForHuman))
 			for _, it := range rep.ReadyForHuman {
-				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s\n", it.ID, it.Title)
+				_, _ = fmt.Fprintf(opts.Stdout, "  %-19s %s\n", it.ID, titleWithSystems(it.Title, it.Systems))
 			}
 
 			_, _ = fmt.Fprintf(opts.Stdout, "\nNEXT: run `keel triage --next` for the highest-leverage item or `keel ready` for the Frontier.\n")
@@ -147,4 +148,11 @@ func newTriageCommand(opts Options) *cobra.Command {
 	cmd.Flags().BoolVar(&tsv, "tsv", false, "output fzf-ready TSV (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "output JSON")
 	return cmd
+}
+
+func titleWithSystems(title string, systems []string) string {
+	if len(systems) == 0 {
+		return title
+	}
+	return title + " [" + strings.Join(systems, ",") + "]"
 }

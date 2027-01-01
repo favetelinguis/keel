@@ -31,7 +31,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 	var (
 		kind     string
 		parent   string
-		system   string
+		members  []string
 		labels   []string
 		triage   string
 		template bool
@@ -65,7 +65,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 					Title:       sampleTitle,
 					Status:      "open",
 					Triage:      "needs-triage",
-					System:      system,
+					Systems:     members,
 					Labels:      cleanStrings(labels),
 					Parent:      strings.TrimSpace(parent),
 					Description: "Problem statement and implementation notes (<=32 KB).",
@@ -121,7 +121,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 				Title:     strings.TrimSpace(args[0]),
 				Status:    "open",
 				Triage:    resolvedTriage,
-				System:    strings.TrimSpace(system),
+				Systems:   members,
 				Labels:    cleanedLabels,
 				Parent:    strings.TrimSpace(parent),
 				CreatedAt: now,
@@ -144,7 +144,7 @@ func newNewIssueCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringVar(&kind, "kind", "task", "issue kind (epic, feature, bug, task, chore, spike)")
 	cmd.Flags().StringVar(&parent, "parent", "", "optional parent issue ID")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
+	cmd.Flags().StringArrayVar(&members, "system", nil, "declared System slug (repeatable)")
 	cmd.Flags().StringSliceVar(&labels, "label", nil, "label(s) (repeatable or comma-separated)")
 	cmd.Flags().StringVar(&triage, "triage", "", "triage state (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix)")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Issue YAML document to stdout without writing")

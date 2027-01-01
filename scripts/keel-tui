@@ -252,7 +252,7 @@ cmd_frontier() {
 
     def issue_row($actionable; $depth):
       $actionable[.id] as $ready_row
-      | [.id, .type, .kind, .status, ($ready_row[4] // .meta // ""), (.system // ""), .title,
+      | [.id, .type, .kind, .status, ($ready_row[4] // .meta // ""), ((.systems // []) | join(",")), .title,
          $depth, (if $ready_row then 1 else 0 end)];
 
     .[] as $worktree
@@ -449,7 +449,7 @@ cmd_preview() {
             "**\(.status)**",
             (if (.triage // "") != "" then .triage else null end),
             (if (.assignee // "") != "" then "@\(.assignee)" else null end),
-            (if (.system // "") != "" then "system: `\(.system)`" else null end),
+            (if ((.systems // []) | length) > 0 then "systems: " + (.systems | map("`\(.)`") | join(", ")) else null end),
             (if ((.labels // []) | length) > 0 then "labels: " + ((.labels // []) | map("`\(.)`") | join(" ")) else null end)
           ]) + "\n" +
           (

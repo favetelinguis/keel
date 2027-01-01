@@ -14,7 +14,7 @@ type TriageItem struct {
 	Kind                string    `json:"kind"`
 	Title               string    `json:"title"`
 	Status              string    `json:"status"`
-	System              string    `json:"system,omitempty"`
+	Systems             []string  `json:"systems,omitempty"`
 	CreatedAt           time.Time `json:"created_at"`
 	HasNewActivity      bool      `json:"has_new_activity,omitempty"`
 	CommentsSinceTriage int       `json:"comments_since_triage,omitempty"`
@@ -91,7 +91,7 @@ func toTriageItem(iss model.Issue) TriageItem {
 		Kind:      iss.Kind,
 		Title:     iss.Title,
 		Status:    iss.Status,
-		System:    iss.System,
+		Systems:   iss.Systems,
 		CreatedAt: iss.CreatedAt,
 	}
 }

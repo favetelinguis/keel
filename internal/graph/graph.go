@@ -168,7 +168,7 @@ type FrontierItem struct {
 	Title              string    `json:"title"`
 	Status             string    `json:"status"`
 	Triage             string    `json:"triage,omitempty"`
-	System             string    `json:"system,omitempty"`
+	Systems            []string  `json:"systems,omitempty"`
 	Parent             string    `json:"parent,omitempty"`
 	Labels             []string  `json:"labels,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
@@ -187,7 +187,7 @@ func (g *Graph) Frontier(f FrontierFilter) ([]FrontierItem, int) {
 		if f.Parent != "" && !g.isDescendantOf(iss.ID, f.Parent) {
 			continue
 		}
-		if f.System != "" && iss.System != f.System {
+		if f.System != "" && !slices.Contains(iss.Systems, f.System) {
 			continue
 		}
 		if f.Label != "" && !slices.Contains(iss.Labels, f.Label) {
@@ -252,7 +252,7 @@ func (g *Graph) toFrontierItem(iss model.Issue) FrontierItem {
 		Title:              iss.Title,
 		Status:             iss.Status,
 		Triage:             iss.Triage,
-		System:             iss.System,
+		Systems:            iss.Systems,
 		Parent:             iss.Parent,
 		Labels:             iss.Labels,
 		CreatedAt:          iss.CreatedAt,

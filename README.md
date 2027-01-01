@@ -121,6 +121,7 @@ keel check
 
 - `keel new <issue|term|adr|req|system>` — Create a new record (supports `--edit` and `--template`).
 - `keel update <id>` — Mutate an Issue (`--triage`, `--claim --actor`, `--unclaim`, `--block-by`, `--check-ac`, `--comment`), update a System (`--status`, `--summary`, `--scope`, `--depends-on`), or update/seal a draft ADR (`--accept`). Use `--unclaim --triage ready-for-human --comment '…'` to release a claim while recording a human handoff; the Issue stays open and continues to block its dependents.
+- Issues can omit `systems` or name multiple declared **Systems** with repeated `--system <slug>` on `new issue` and `update`. On update, these flags replace the whole list; `--system ''` clears it. `list`, `search`, and `ready` match any member with `--system <slug>` and use a comma-separated membership column in TSV.
 - `keel close <id> --reason "<why>"` — Close an Issue with policy gate enforcement (open blockers, unchecked acceptance criteria).
 - `keel ready [--tsv]` — Show the actionable **Frontier** (open, unblocked, unassigned issues, oldest-first).
 - `keel triage [--brief | --next | --tsv]` — Show attention buckets (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`), compact summary, or next highest-leverage item.

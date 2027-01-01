@@ -281,6 +281,37 @@ description: Refresh expired cookie values and align with ` + ids["adr_billing"]
 	}
 }
 
+func TestContextIssueUsesEveryMembership(t *testing.T) {
+	repo, ids := setupContextFixture(t)
+	declareSystems(t, repo, "unrelated")
+	textID := extractID(t, mustCLI(t, repo, "new", "req", "Session Token rotation",
+		"--system", "unrelated", "--summary", "Rotate credentials after expiry."), "REQ-")
+	billingID := extractID(t, mustCLI(t, repo, "new", "req", "Monthly invoicing",
+		"--system", "billing", "--summary", "Send invoices monthly."), "REQ-")
+	explicitID := extractID(t, mustCLI(t, repo, "new", "req", "Cold storage",
+		"--system", "unrelated", "--summary", "Freeze the archive."), "REQ-")
+	unrelatedID := extractID(t, mustCLI(t, repo, "new", "req", "Orchard layout",
+		"--system", "unrelated", "--summary", "Space trees evenly."), "REQ-")
+	res := execCLIWithInput(t, repo, strings.NewReader(`type: issue
+kind: task
+title: Replace cookie
+systems: [auth, billing]
+description: See `+ids["req_sys"]+`, `+explicitID+` and `+ids["adr_billing"]+`.
+`), "apply", "-f", "-")
+	assertExitCode(t, res, 0)
+	id := extractID(t, res.Stdout, "ISS-")
+	out := mustCLI(t, repo, "context", "--issue", id)
+	assertContains(t, out, "- auth:", "- billing:", "- "+ids["adr_billing"]+":")
+	for _, record := range []string{ids["req_narrow"], ids["req_sys"], ids["req_billing"], billingID, explicitID, textID} {
+		if strings.Count(out, "### "+record+":") != 1 {
+			t.Fatalf("expected one record %s in:\n%s", record, out)
+		}
+	}
+	if strings.Contains(out, unrelatedID) || strings.Contains(out, "- unrelated:") {
+		t.Fatalf("unrelated membership leaked into:\n%s", out)
+	}
+}
+
 func TestContextBudgetTruncationFooter(t *testing.T) {
 	repo, _ := setupContextFixture(t)
 

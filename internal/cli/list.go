@@ -66,7 +66,7 @@ func newListCommand(opts Options) *cobra.Command {
 			if tsv {
 				for _, r := range rows {
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-						r.ID, r.Type, r.Kind, r.Status, r.Meta, r.System, r.Title)
+						r.ID, r.Type, r.Kind, r.Status, r.Meta, r.SystemColumn(), r.Title)
 				}
 				return nil
 			}
@@ -77,7 +77,7 @@ func newListCommand(opts Options) *cobra.Command {
 			}
 
 			for _, r := range rows {
-				sys := r.System
+				sys := r.SystemColumn()
 				if sys == "" {
 					sys = "-"
 				}

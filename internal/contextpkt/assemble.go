@@ -129,7 +129,9 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		if err != nil {
 			return Packet{}, fmt.Errorf("load issue %s: %w", req.IssueID, err)
 		}
-		matched[iss.System] = true
+		for _, slug := range iss.Systems {
+			matched[slug] = true
+		}
 		issueReqs, issueADRs, err := gatherForIssue(idx, iss, allReqs, reqByID, allTerms, systems, tree)
 		if err != nil {
 			return Packet{}, err
@@ -381,10 +383,10 @@ func gatherForIssue(
 		}
 	}
 
-	// 3. Issue's declared system -> active requirements for that system.
-	if iss.System != "" {
-		for _, r := range rankForSystem(allReqs, iss.System, systems, tree) {
-			addReq(r.Requirement, "issue-system:"+iss.System, 2)
+	// 3. Issue's declared Systems -> active requirements for each membership.
+	for _, slug := range iss.Systems {
+		for _, r := range rankForSystem(allReqs, slug, systems, tree) {
+			addReq(r.Requirement, "issue-system:"+slug, 2)
 		}
 	}
 

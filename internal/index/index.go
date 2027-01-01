@@ -2,6 +2,7 @@ package index
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -17,7 +18,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 6
+const schemaVersion = 7
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -35,6 +36,7 @@ CREATE TABLE IF NOT EXISTS entities (
 	triage TEXT NOT NULL DEFAULT '',
 	meta TEXT NOT NULL DEFAULT '',
 	system TEXT NOT NULL DEFAULT '',
+	systems TEXT NOT NULL DEFAULT '[]',
 	parent TEXT NOT NULL DEFAULT '',
 	title TEXT NOT NULL,
 	body TEXT NOT NULL DEFAULT '',
@@ -73,7 +75,8 @@ type EntityRow struct {
 	Status       string   `json:"status,omitempty"`
 	Triage       string   `json:"triage,omitempty"`
 	Meta         string   `json:"meta,omitempty"`
-	System       string   `json:"system,omitempty"`
+	System       string   `json:"system,omitempty"` // System slug or singular membership on unconverted records.
+	Systems      []string `json:"systems,omitempty"`
 	Parent       string   `json:"parent,omitempty"`
 	Labels       []string `json:"labels,omitempty"`
 	Title        string   `json:"title"`
@@ -83,6 +86,14 @@ type EntityRow struct {
 	CreatedAt    string   `json:"created_at"`
 	UpdatedAt    string   `json:"updated_at"`
 	SupersededBy []string `json:"superseded_by,omitempty"`
+}
+
+// SystemColumn formats all memberships in the existing single display column.
+func (r EntityRow) SystemColumn() string {
+	if len(r.Systems) > 0 {
+		return strings.Join(r.Systems, ",")
+	}
+	return r.System
 }
 
 // ListFilter filters list and search queries.
@@ -352,15 +363,19 @@ func (idx *Index) Sync() error {
 			return err
 		}
 
+		members, err := json.Marshal(append([]string{}, row.Systems...))
+		if err != nil {
+			return err
+		}
 		if _, err := tx.Exec(`
-			INSERT INTO entities (id, type, kind, status, triage, meta, system, parent, title, body, avoid, yaml_path, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			INSERT INTO entities (id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET
 				type=excluded.type, kind=excluded.kind, status=excluded.status, triage=excluded.triage, meta=excluded.meta,
-				system=excluded.system, parent=excluded.parent, title=excluded.title, body=excluded.body,
+				system=excluded.system, systems=excluded.systems, parent=excluded.parent, title=excluded.title, body=excluded.body,
 				avoid=excluded.avoid, yaml_path=excluded.yaml_path,
 				created_at=excluded.created_at, updated_at=excluded.updated_at
-		`, row.ID, row.Type, row.Kind, row.Status, row.Triage, row.Meta, row.System, row.Parent, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
+		`, row.ID, row.Type, row.Kind, row.Status, row.Triage, row.Meta, row.System, string(members), row.Parent, row.Title, row.Body, row.Avoid, row.YAMLPath, row.CreatedAt, row.UpdatedAt); err != nil {
 			return err
 		}
 
@@ -472,7 +487,7 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			Status:    iss.Status,
 			Triage:    iss.Triage,
 			Meta:      meta,
-			System:    iss.System,
+			Systems:   iss.Systems,
 			Parent:    iss.Parent,
 			Labels:    iss.Labels,
 			Title:     iss.Title,
@@ -603,10 +618,16 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-func scanEntitySummaryRow(sc rowScanner) (EntityRow, error) {
+func scanEntityRow(sc rowScanner) (EntityRow, error) {
 	var r EntityRow
-	err := sc.Scan(&r.ID, &r.Type, &r.Kind, &r.Status, &r.Meta, &r.System, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt)
-	return r, err
+	var members string
+	if err := sc.Scan(&r.ID, &r.Type, &r.Kind, &r.Status, &r.Triage, &r.Meta, &r.System, &members, &r.Parent, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		return r, err
+	}
+	if err := json.Unmarshal([]byte(members), &r.Systems); err != nil {
+		return r, fmt.Errorf("decode systems for %s: %w", r.ID, err)
+	}
+	return r, nil
 }
 
 func buildFilterWhere(tableAlias string, filter ListFilter, extraWhere []string, extraArgs []any) (string, []any) {
@@ -627,8 +648,8 @@ func buildFilterWhere(tableAlias string, filter ListFilter, extraWhere []string,
 		args = append(args, filter.Type)
 	}
 	if filter.System != "" {
-		where = append(where, prefix+"system = ?")
-		args = append(args, filter.System)
+		where = append(where, "("+prefix+"system = ? OR EXISTS (SELECT 1 FROM json_each("+prefix+"systems) AS member WHERE member.value = ?))")
+		args = append(args, filter.System, filter.System)
 	}
 	if filter.Status != "" {
 		where = append(where, prefix+"status = ?")
@@ -665,7 +686,7 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 		queryArgs = append(queryArgs, filter.Limit)
 	}
 	rows, err := idx.db.Query(`
-		SELECT id, type, kind, status, triage, meta, system, parent, title, body, avoid, yaml_path, created_at, updated_at
+		SELECT id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities `+whereClause+`
 		ORDER BY created_at ASC, id ASC`+limitSQL+`
 	`, queryArgs...)
@@ -676,8 +697,8 @@ func (idx *Index) List(filter ListFilter) ([]EntityRow, int, error) {
 
 	var out []EntityRow
 	for rows.Next() {
-		var r EntityRow
-		if err := rows.Scan(&r.ID, &r.Type, &r.Kind, &r.Status, &r.Triage, &r.Meta, &r.System, &r.Parent, &r.Title, &r.Body, &r.Avoid, &r.YAMLPath, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		r, err := scanEntityRow(rows)
+		if err != nil {
 			return nil, 0, err
 		}
 		out = append(out, r)
@@ -719,8 +740,8 @@ func (idx *Index) OpenChildIssues(parentID string) ([]string, error) {
 // Resolve looks up an entity by exact ID, exact System slug, or (for Terms)
 // case-insensitive canonical name, in that order of precedence.
 func (idx *Index) Resolve(idOrName string) (EntityRow, error) {
-	r, err := scanEntitySummaryRow(idx.db.QueryRow(`
-		SELECT id, type, kind, status, meta, system, title, body, avoid, yaml_path, created_at, updated_at
+	r, err := scanEntityRow(idx.db.QueryRow(`
+		SELECT id, type, kind, status, triage, meta, system, systems, parent, title, body, avoid, yaml_path, created_at, updated_at
 		FROM entities
 		WHERE id = ? OR (type = 'system' AND system = ?) OR (type = 'term' AND LOWER(title) = LOWER(?))
 		ORDER BY CASE WHEN id = ? THEN 0 WHEN type = 'system' THEN 1 ELSE 2 END
@@ -766,7 +787,7 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 		queryArgs = append(queryArgs, filter.Limit)
 	}
 	rows, err := idx.db.Query(`
-		SELECT e.id, e.type, e.kind, e.status, e.meta, e.system, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.system, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`
@@ -780,7 +801,7 @@ func (idx *Index) Search(query string, filter ListFilter) ([]SearchResult, int, 
 	qLower := strings.ToLower(strings.TrimSpace(query))
 	var out []SearchResult
 	for rows.Next() {
-		r, err := scanEntitySummaryRow(rows)
+		r, err := scanEntityRow(rows)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -853,7 +874,7 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 	}
 	args = append(args, limit)
 	rows, err := idx.db.Query(`
-		SELECT e.id, e.type, e.kind, e.status, e.meta, e.system, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
+		SELECT e.id, e.type, e.kind, e.status, e.triage, e.meta, e.system, e.systems, e.parent, e.title, e.body, e.avoid, e.yaml_path, e.created_at, e.updated_at
 		FROM entities_fts
 		JOIN entities e ON e.id = entities_fts.id
 		`+whereClause+`
@@ -867,7 +888,7 @@ func (idx *Index) SearchAny(tokens []string, filter ListFilter) ([]SearchResult,
 
 	var out []SearchResult
 	for rows.Next() {
-		r, err := scanEntitySummaryRow(rows)
+		r, err := scanEntityRow(rows)
 		if err != nil {
 			return nil, err
 		}

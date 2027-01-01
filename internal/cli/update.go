@@ -35,10 +35,12 @@ func newUpdateCommand(opts Options) *cobra.Command {
 		duplicates     string
 		causedBy       string
 
+		// Shared flags
+		members []string
+		title   string
+
 		// ADR flags
-		title        string
 		decision     string
-		system       string
 		options      []string
 		consequences []string
 		supersedes   []string
@@ -113,6 +115,12 @@ func newUpdateCommand(opts Options) *cobra.Command {
 				}
 				if cmd.Flags().Changed("triage") {
 					iss.Triage = strings.TrimSpace(triage)
+				}
+				if cmd.Flags().Changed("system") {
+					iss.Systems = members
+					if len(members) == 1 && members[0] == "" {
+						iss.Systems = nil
+					}
 				}
 				for _, lbl := range cleanStrings(addLabels) {
 					if !slices.Contains(iss.Labels, lbl) {
@@ -196,7 +204,10 @@ func newUpdateCommand(opts Options) *cobra.Command {
 					adr.Decision = strings.TrimSpace(decision)
 				}
 				if cmd.Flags().Changed("system") {
-					adr.System = strings.TrimSpace(system)
+					if len(members) != 1 {
+						return failErr(opts, 2, errors.New("ADR update accepts only one --system"))
+					}
+					adr.System = strings.TrimSpace(members[0])
 				}
 				if cmd.Flags().Changed("option") {
 					parsedOpts, err := parseADROptions(options)
@@ -320,7 +331,7 @@ func newUpdateCommand(opts Options) *cobra.Command {
 	// ADR flags
 	cmd.Flags().StringVar(&title, "title", "", "updated ADR or System title")
 	cmd.Flags().StringVarP(&decision, "decision", "d", "", "updated ADR decision (<=1200 chars)")
-	cmd.Flags().StringVar(&system, "system", "", "updated declared System slug")
+	cmd.Flags().StringArrayVar(&members, "system", nil, "replace declared System membership (repeatable for Issues); use --system '' to clear")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "replace considered options ('name:rationale', repeatable)")
 	cmd.Flags().StringArrayVar(&consequences, "consequence", nil, "replace consequences (repeatable)")
 	cmd.Flags().StringSliceVar(&supersedes, "supersedes", nil, "replace superseded ADR ID(s)")

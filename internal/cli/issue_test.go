@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -80,6 +81,179 @@ func TestNewIssueAndTriagePolicy(t *testing.T) {
 		badTriage := execCLI(t, dir, "new", "issue", "Bad triage", "--kind", "task", "--triage", "p0")
 		assertExitCode(t, badTriage, 1)
 	})
+}
+
+func assertIssueSystems(t *testing.T, dir, id string, want ...string) {
+	t.Helper()
+	var got struct {
+		Systems []string        `json:"systems"`
+		System  json.RawMessage `json:"system"`
+	}
+	out := mustCLI(t, dir, "show", id, "--json")
+	assertNoError(t, json.Unmarshal([]byte(out), &got))
+	if !slices.Equal(got.Systems, want) || got.System != nil {
+		t.Fatalf("expected systems %v and no singular system: %s", want, out)
+	}
+}
+
+func TestIssueMembershipWrites(t *testing.T) {
+	dir := initGitRepo(t)
+	mustCLI(t, dir, "init")
+	bad := execCLI(t, dir, "new", "issue", "No catalog", "--system", "alpha")
+	assertExitCode(t, bad, 1)
+	assertContains(t, bad.Stderr, "alpha", "keel new system")
+
+	for _, slug := range []string{"alpha", "beta"} {
+		mustCLI(t, dir, "new", "system", slug, "--slug", slug, "--summary", "Owns work")
+	}
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{"zero", nil}, {"one", []string{"alpha"}}, {"several", []string{"alpha", "beta"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var flags []string
+			for _, slug := range tc.want {
+				flags = append(flags, "--system", slug)
+			}
+			id := extractCreatedID(t, mustCLI(t, dir, append([]string{"new", "issue", tc.name}, flags...)...), "ISS")
+			assertIssueSystems(t, dir, id, tc.want...)
+
+			template := mustCLI(t, dir, append([]string{"new", "issue", "--template"}, flags...)...)
+			created := execCLIWithInput(t, dir, strings.NewReader(template), "apply", "-f", "-")
+			assertExitCode(t, created, 0)
+			assertIssueSystems(t, dir, extractCreatedID(t, created.Stdout, "ISS"), tc.want...)
+
+			// Update replaces the set, and an empty argument clears it.
+			mustCLI(t, dir, "update", id, "--system", "beta")
+			if len(flags) == 0 {
+				flags = []string{"--system="}
+			}
+			mustCLI(t, dir, append([]string{"update", id}, flags...)...)
+			assertIssueSystems(t, dir, id, tc.want...)
+
+			path := filepath.Join(dir, ".keel", "issue", id+".yaml")
+			raw, err := os.ReadFile(path)
+			assertNoError(t, err)
+			if len(tc.want) != 0 {
+				assertContains(t, string(raw), "\nsystems:\n")
+			}
+			mustCLI(t, dir, "update", id, "--system", "beta")
+			applied := execCLIWithInput(t, dir, bytes.NewReader(raw), "apply", "-f", "-")
+			assertExitCode(t, applied, 0)
+			assertIssueSystems(t, dir, id, tc.want...)
+
+			mustCLI(t, dir, "update", id, "--system", "beta")
+			// Replace the editor buffer with the earlier canonical document and a new title.
+			writeRepoFile(t, dir, "replacement.yaml", strings.Replace(string(raw), "title: "+tc.name, "title: Edited issue", 1))
+			editor := writeFakeEditor(t, t.TempDir(), "edit.sh", `cp replacement.yaml "$1"`)
+			edited := execCLIWithEnv(t, dir, append(os.Environ(), "EDITOR="+editor), "edit", id)
+			assertExitCode(t, edited, 0)
+			assertIssueSystems(t, dir, id, tc.want...)
+			assertContains(t, mustCLI(t, dir, "show", id), "Edited issue")
+		})
+	}
+
+	id := extractCreatedID(t, mustCLI(t, dir, "new", "issue", "Keep original", "--system", "alpha"), "ISS")
+	path := filepath.Join(dir, ".keel", "issue", id+".yaml")
+	original, err := os.ReadFile(path)
+	assertNoError(t, err)
+	for _, tc := range []struct {
+		flags []string
+		yaml  string
+		want  string
+	}{
+		{[]string{"--system", "no-such"}, "systems: [no-such]", "unknown system"},
+		{[]string{"--system", "Not a slug"}, "systems: [Not a slug]", "kebab-case"},
+		{[]string{"--system", "alpha", "--system", "alpha"}, "systems: [alpha, alpha]", "duplicate system"},
+		{nil, "systems: [alpha, null]", "must be a System slug"},
+		{nil, "system: alpha", "field system not found"},
+	} {
+		if tc.flags != nil {
+			badNew := execCLI(t, dir, append([]string{"new", "issue", "Invalid"}, tc.flags...)...)
+			assertExitCode(t, badNew, 1)
+			assertContains(t, badNew.Stderr, tc.want)
+			badUpdate := execCLI(t, dir, append([]string{"update", id}, tc.flags...)...)
+			assertExitCode(t, badUpdate, 1)
+			assertContains(t, badUpdate.Stderr, tc.want)
+		}
+		invalid := strings.Replace(string(original), "systems:\n  - alpha", tc.yaml, 1)
+		badApply := execCLIWithInput(t, dir, strings.NewReader(invalid), "apply", "-f", "-")
+		assertExitCode(t, badApply, 1)
+		assertContains(t, badApply.Stderr, tc.want)
+		writeRepoFile(t, dir, "replacement.yaml", invalid)
+		editor := writeFakeEditor(t, t.TempDir(), "edit.sh", `cp replacement.yaml "$1"`)
+		badEdit := execCLIWithEnv(t, dir, append(os.Environ(), "EDITOR="+editor), "edit", id)
+		assertExitCode(t, badEdit, 1)
+		assertContains(t, badEdit.Stderr, tc.want)
+		after, err := os.ReadFile(path)
+		assertNoError(t, err)
+		if !bytes.Equal(after, original) {
+			t.Fatalf("invalid write modified issue: %s", after)
+		}
+	}
+}
+
+func TestCheckRejectsRetiredIssueSystem(t *testing.T) {
+	dir := initGitRepo(t)
+	mustCLI(t, dir, "init")
+	declareSystems(t, dir, "alpha")
+	id := extractCreatedID(t, mustCLI(t, dir, "new", "issue", "Legacy membership"), "ISS")
+	path := filepath.Join(dir, ".keel", "issue", id+".yaml")
+	raw, err := os.ReadFile(path)
+	assertNoError(t, err)
+	assertNoError(t, os.WriteFile(path, append(raw, "system: alpha\n"...), 0o644))
+	res := execCLI(t, dir, "check")
+	assertExitCode(t, res, 1)
+	assertContains(t, res.Stdout+res.Stderr, id, "field system not found")
+}
+
+func TestIssueMembershipQueries(t *testing.T) {
+	dir := initGitRepo(t)
+	mustCLI(t, dir, "init")
+	declareSystems(t, dir, "alpha", "beta", "unrelated")
+	id := extractCreatedID(t, mustCLI(t, dir, "new", "issue", "Orchard rollout",
+		"--triage", "ready-for-agent", "--system", "alpha", "--system", "beta"), "ISS")
+	assertContains(t, mustCLI(t, dir, "show", id), "Systems:    alpha, beta")
+
+	for _, stage := range []string{"warm", "rebuilt", "updated"} {
+		t.Run(stage, func(t *testing.T) {
+			members := []string{"alpha", "beta"}
+			switch stage {
+			case "rebuilt":
+				assertNoError(t, os.Remove(filepath.Join(dir, ".keel", "index.db")))
+			case "updated":
+				mustCLI(t, dir, "update", id, "--system", "beta")
+				members = []string{"beta"}
+			}
+			for _, command := range [][]string{{"list", "--type", "issue"}, {"search", "orchard", "--type", "issue"}, {"ready"}} {
+				for _, slug := range []string{"alpha", "beta", "unrelated"} {
+					args := append(slices.Clone(command), "--system", slug)
+					var hits []struct {
+						ID      string   `json:"id"`
+						Systems []string `json:"systems"`
+						System  string   `json:"system"`
+					}
+					out := mustCLI(t, dir, append(args, "--json")...)
+					assertNoError(t, json.Unmarshal([]byte(out), &hits))
+					if !slices.Contains(members, slug) {
+						if len(hits) != 0 {
+							t.Fatalf("%v: unexpected match: %s", args, out)
+						}
+						continue
+					}
+					if len(hits) != 1 || hits[0].ID != id || !slices.Equal(hits[0].Systems, members) || hits[0].System != "" {
+						t.Fatalf("%v: expected one issue with all systems: %s", args, out)
+					}
+					assertContains(t, mustCLI(t, dir, append(args, "--tsv")...), id, "\t"+strings.Join(members, ",")+"\t")
+					assertContains(t, mustCLI(t, dir, args...), id, strings.Join(members, ","))
+				}
+			}
+		})
+	}
+	mustCLI(t, dir, "update", id, "--system", "alpha", "--system", "beta")
+	assertContains(t, mustCLI(t, dir, "triage", "--tsv"), id, "\talpha,beta\t")
 }
 
 func TestUpdateIssueAndAcceptanceCriteria(t *testing.T) {

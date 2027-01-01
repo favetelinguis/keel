@@ -153,7 +153,9 @@ func checkDeprecatedSystemRefs(ls *loadedStore, bySlug map[string]model.System, 
 	}
 	for _, l := range ls.issues {
 		if l.issue.Status != "closed" {
-			warn(l.issue.ID, l.path, l.issue.System)
+			for _, slug := range l.issue.Systems {
+				warn(l.issue.ID, l.path, slug)
+			}
 		}
 	}
 	for _, l := range ls.reqs {

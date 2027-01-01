@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -87,7 +88,7 @@ func newReadyCommand(opts Options) *cobra.Command {
 						}
 					}
 					_, _ = fmt.Fprintf(opts.Stdout, "%s\tissue\t%s\t%s\t%s\t%s\t%s\n",
-						it.ID, it.Kind, it.Status, meta, it.System, it.Title)
+						it.ID, it.Kind, it.Status, meta, strings.Join(it.Systems, ","), it.Title)
 				}
 				return nil
 			}
@@ -98,7 +99,7 @@ func newReadyCommand(opts Options) *cobra.Command {
 			}
 
 			for _, it := range items {
-				sys := it.System
+				sys := strings.Join(it.Systems, ",")
 				if sys == "" {
 					sys = "-"
 				}

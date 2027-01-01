@@ -5,7 +5,8 @@ title: Make implementation skills track worktree claims, evidence, and handoffs
 status: closed
 triage: ready-for-agent
 assignee: assistant
-system: install
+systems:
+  - install
 description: |
   Make the integration worktree authoritative for epic execution and keep single-issue implementation consistent. Persist claims before work, check only verified acceptance criteria, and release unfinished work without unlocking dependents. Restore coverage of agreed behavior in specs and map issues to their parent outcomes. Document how to view the active worktree in Keel's picker.
 acceptance_criteria:
