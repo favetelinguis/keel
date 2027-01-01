@@ -167,6 +167,10 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		budget = DefaultBudgetTokens
 	}
 
+	var emptyMessage string
+	if len(ranked)+len(adrSummaries)+len(summaries)+len(knowledge) == 0 {
+		emptyMessage = "No matching active requirements.\n"
+	}
 	return Packet{
 		Heading:          heading,
 		KnowledgeChanges: knowledge,
@@ -175,6 +179,7 @@ func Assemble(st *store.Store, idx *index.Index, req Request) (Packet, error) {
 		ADRs:             adrSummaries,
 		Terms:            referencedTerms,
 		BudgetTokens:     budget,
+		emptyMessage:     emptyMessage,
 	}, nil
 }
 
@@ -227,6 +232,9 @@ func assembleMap(systems []model.System, budget int) Packet {
 		sum := summarizeSystem(s)
 		sum.Scope = s.Scope
 		pkt.Systems = append(pkt.Systems, sum)
+	}
+	if len(pkt.Systems) == 0 {
+		pkt.emptyMessage = "No active systems.\n"
 	}
 	return pkt
 }

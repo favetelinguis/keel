@@ -23,12 +23,11 @@ func TestIndexConcurrentReaders(t *testing.T) {
 	commitIndexFixture(t, repo)
 	path := filepath.Join(repo, ".keel", "index.db")
 
-	bin := filepath.Join(t.TempDir(), "keel")
-	if runtime.GOOS == "windows" {
-		bin += ".exe"
-	}
-	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/keel").CombinedOutput(); err != nil {
-		t.Fatalf("build keel: %v\n%s", err, out)
+	bin := buildKeelCLI(t)
+	readers := []indexReader{
+		{[]string{"context", "--system", "catalog"}, "Catalog area"},
+		{[]string{"list", "--type", "term", "--tsv"}, "\tGlossary Item 30\n"},
+		{[]string{"search", "Glossary Item 30"}, "Glossary Item 30"},
 	}
 	for trial := 1; trial <= 5; trial++ {
 		// The previous trial has waited for every child before removing the fixture cache.
@@ -37,8 +36,8 @@ func TestIndexConcurrentReaders(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		t.Run(fmt.Sprintf("cold-%d", trial), func(t *testing.T) { runIndexReaders(t, bin, repo) })
-		t.Run(fmt.Sprintf("warm-%d", trial), func(t *testing.T) { runIndexReaders(t, bin, repo) })
+		t.Run(fmt.Sprintf("cold-%d", trial), func(t *testing.T) { runIndexReaders(t, bin, repo, readers) })
+		t.Run(fmt.Sprintf("warm-%d", trial), func(t *testing.T) { runIndexReaders(t, bin, repo, readers) })
 	}
 	t.Run("obsolete", func(t *testing.T) {
 		db, err := sql.Open("sqlite", path)
@@ -47,17 +46,22 @@ func TestIndexConcurrentReaders(t *testing.T) {
 		closeErr := db.Close()
 		assertNoError(t, err)
 		assertNoError(t, closeErr)
-		runIndexReaders(t, bin, repo)
+		runIndexReaders(t, bin, repo, readers)
 	})
 	assertIndexFixtureUnchanged(t, repo)
 
-	// Update opens the current Index before persisting the new summary, so only
-	// the next reader's incremental sync can make that summary searchable.
-	mustCLI(t, repo, "update", "catalog", "--summary", "Indexes chartreuse items.")
-	commitIndexFixture(t, repo)
-	assertContains(t, mustCLI(t, repo, "search", "chartreuse"), "Catalog area")
-	runIndexReaders(t, bin, repo)
-	assertIndexFixtureUnchanged(t, repo)
+	t.Run("stale", func(t *testing.T) {
+		// Update opens the Index before saving; the first concurrent readers,
+		// not a preliminary search, must sync the changed canonical record.
+		mustCLI(t, repo, "update", "catalog", "--summary", "Indexes chartreuse items.")
+		commitIndexFixture(t, repo)
+		runIndexReaders(t, bin, repo, []indexReader{
+			{[]string{"context", "--system", "catalog"}, "Indexes chartreuse items."},
+			readers[1],
+			{[]string{"search", "chartreuse"}, "Catalog area"},
+		})
+		assertIndexFixtureUnchanged(t, repo)
+	})
 }
 
 func TestIndexSyncFailurePreservesCache(t *testing.T) {
@@ -108,17 +112,25 @@ func indexFixtureGit(t *testing.T, repo string, args ...string) string {
 	return string(out)
 }
 
-func runIndexReaders(t *testing.T, bin, repo string) {
+func buildKeelCLI(t *testing.T) string {
 	t.Helper()
-	type reader struct {
-		args []string
-		want string
+	bin := filepath.Join(t.TempDir(), "keel")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
 	}
-	readers := []reader{
-		{[]string{"context", "--system", "catalog"}, "Catalog area"},
-		{[]string{"list", "--type", "term", "--tsv"}, "\tGlossary Item 30\n"},
-		{[]string{"search", "Glossary Item 30"}, "Glossary Item 30"},
+	if out, err := exec.Command("go", "build", "-o", bin, "../../cmd/keel").CombinedOutput(); err != nil {
+		t.Fatalf("build keel: %v\n%s", err, out)
 	}
+	return bin
+}
+
+type indexReader struct {
+	args []string
+	want string
+}
+
+func runIndexReaders(t *testing.T, bin, repo string, readers []indexReader) {
+	t.Helper()
 	type child struct {
 		cmd         *exec.Cmd
 		out, stderr bytes.Buffer

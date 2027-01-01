@@ -130,13 +130,10 @@ format_rows() {
       } else if (mode == "issues") {
         disp = format_issue(kind, status, meta, sys, title, 1)
       } else if (mode == "affected") {
-        if (type == "system") {
-          badge = (meta != "" ? "system · " meta : "system")
-          disp = c_green "[" badge "]" reset " " title
-        } else {
-          badge = (meta != "" ? meta : "req")
-          disp = c_teal "[" badge "]" reset " " title
-        }
+        col = (type == "system" ? c_green : c_teal)
+        badge = (meta != "" ? type " · " meta : type)
+        disp = col "[" badge "]" reset " " title
+        if (sys != "") disp = disp " " dim "(" sys ")" reset
       } else if (mode == "docs") {
         col = (type == "adr" ? c_mauve : c_teal)
         tbadge = sprintf("%-9s", "[" type "]")
@@ -634,7 +631,7 @@ Modes:
   issues    All issues grouped by status
   terms     Glossary terms
   docs      ADRs and Requirements
-  affected  Systems and Requirements affected by Git diff
+  affected  Knowledge changes and implementation impact from Git diff
   files     Tracked repository files with Context Packet preview
   search    Live FTS5 search
 EOF

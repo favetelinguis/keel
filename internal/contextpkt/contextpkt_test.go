@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/favetelinguis/keel/internal/check"
 	"github.com/favetelinguis/keel/internal/contextpkt"
 	"github.com/favetelinguis/keel/internal/model"
 )
@@ -62,6 +63,28 @@ func TestFormatPacketBudgetCompactionAndTruncation(t *testing.T) {
 	}
 	if !strings.Contains(tight.Text, "more omitted; run keel show") || !strings.Contains(tight.Text, "or raise --budget") {
 		t.Errorf("expected explicit truncation footer, got:\n%s", tight.Text)
+	}
+}
+
+func TestRenderFallbackCountsUniqueOmittedRecords(t *testing.T) {
+	pkt := contextpkt.Packet{
+		BudgetTokens: 10,
+		Systems:      []contextpkt.SystemSummary{{ID: "SYS-20260418-0001", Slug: "worker"}},
+		Requirements: []contextpkt.RankedRequirement{{Requirement: model.Requirement{ID: "REQ-20260418-0001"}}},
+		ADRs:         []contextpkt.ADRSummary{{ID: "ADR-20260418-0001"}},
+		Terms:        []contextpkt.TermDefinition{{ID: "TERM-20260418-0001"}},
+		KnowledgeChanges: []check.KnowledgeChange{
+			{ID: "SYS-20260418-0001"},
+			{ID: "REQ-20260418-0001"},
+			{ID: "ADR-20260418-0001"},
+			{ID: "TERM-20260418-0001"},
+			{ID: "TERM-20260418-0002", Change: "deleted"},
+		},
+	}
+	out := contextpkt.Render(pkt)
+	if out.Text != "5 records omitted; raise --budget\n" || out.Tokens > pkt.BudgetTokens ||
+		out.OmittedSystems != 1 || out.OmittedCount != 1 || out.FirstOmittedID != "REQ-20260418-0001" {
+		t.Fatalf("expected bounded fallback counting each record once: %+v", out)
 	}
 }
 

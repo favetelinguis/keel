@@ -14,6 +14,8 @@ import (
 // DefaultBudgetTokens is the default token cap for a Context Packet.
 const DefaultBudgetTokens = 1000
 
+const omissionMarker = "...\n"
+
 // RankedRequirement pairs a Requirement with its match reason.
 type RankedRequirement struct {
 	Requirement model.Requirement `json:"requirement"`
@@ -55,6 +57,7 @@ type Packet struct {
 	ADRs             []ADRSummary            `json:"adrs,omitempty"`
 	Terms            []TermDefinition        `json:"terms,omitempty"`
 	BudgetTokens     int                     `json:"budget_tokens"`
+	emptyMessage     string
 }
 
 // RenderedPacket holds the final budgeted text and accounting metadata.
@@ -146,6 +149,14 @@ func Render(pkt Packet) RenderedPacket {
 		budget = DefaultBudgetTokens
 	}
 
+	if pkt.emptyMessage != "" {
+		text := pkt.emptyMessage
+		if EstimateTokens(text) > budget {
+			text = omissionMarker
+		}
+		return RenderedPacket{Text: text, Tokens: EstimateTokens(text), BudgetTokens: budget}
+	}
+
 	full := func(n int) []renderMode {
 		m := make([]renderMode, n)
 		for i := range m {
@@ -193,12 +204,11 @@ func Render(pkt Packet) RenderedPacket {
 	if tokens > budget {
 		clear(sysModes)
 		clear(reqModes)
-		count := len(pkt.Systems) + len(pkt.Requirements) + len(pkt.ADRs) + len(pkt.Terms) + len(pkt.KnowledgeChanges)
-		text = fmt.Sprintf("%d records omitted; raise --budget\n", count)
+		text = fmt.Sprintf("%d records omitted; raise --budget\n", uniqueRecordCount(pkt))
 		tokens = EstimateTokens(text)
 		if tokens > budget {
-			text = "...\n"
-			tokens = 1
+			text = omissionMarker
+			tokens = EstimateTokens(text)
 		}
 	}
 
@@ -227,6 +237,33 @@ func Render(pkt Packet) RenderedPacket {
 		}
 	}
 	return out
+}
+
+func uniqueRecordCount(pkt Packet) int {
+	seen := make(map[string]bool)
+	count := 0
+	add := func(id string) {
+		if id == "" || !seen[id] {
+			count++
+			seen[id] = true
+		}
+	}
+	for _, s := range pkt.Systems {
+		add(s.ID)
+	}
+	for _, r := range pkt.Requirements {
+		add(r.Requirement.ID)
+	}
+	for _, a := range pkt.ADRs {
+		add(a.ID)
+	}
+	for _, t := range pkt.Terms {
+		add(t.ID)
+	}
+	for _, c := range pkt.KnowledgeChanges {
+		add(c.ID)
+	}
+	return count
 }
 
 func writeSystems(b *strings.Builder, systems []SystemSummary, modes []renderMode) {

@@ -75,15 +75,6 @@ func newContextCommand(opts Options) *cobra.Command {
 				return enc.Encode(payload)
 			}
 
-			if mapOut && len(pkt.Systems) == 0 {
-				_, _ = fmt.Fprint(opts.Stdout, "No active systems.\n")
-				return nil
-			}
-			if len(pkt.Requirements)+len(pkt.ADRs)+len(pkt.Systems)+len(pkt.KnowledgeChanges) == 0 {
-				_, _ = fmt.Fprint(opts.Stdout, "No matching active requirements.\n")
-				return nil
-			}
-
 			_, _ = fmt.Fprint(opts.Stdout, rendered.Text)
 			return nil
 		},

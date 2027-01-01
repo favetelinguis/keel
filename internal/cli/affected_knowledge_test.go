@@ -228,6 +228,73 @@ func TestStagedMoveAcrossKnowledgeBoundary(t *testing.T) {
 	}
 }
 
+func TestKnowledgeDiffKeepsIntermediateStagedMembership(t *testing.T) {
+	repo := initGitRepo(t)
+	mustCLI(t, repo, "init")
+	for _, slug := range []string{"alpha", "beta", "gamma"} {
+		mustCLI(t, repo, "new", "system", slug, "--summary", "Owns "+slug+".")
+	}
+	betaRule := extractID(t, mustCLI(t, repo, "new", "req", "Beta rule",
+		"--system", "beta", "--summary", "Keep beta available."), "REQ-")
+	id := extractID(t, mustCLI(t, repo, "new", "req", "Moved rule",
+		"--system", "alpha", "--summary", "Keep jobs available."), "REQ-")
+	runGit(t, repo, "add", "-A")
+	runGit(t, repo, "commit", "-qm", "alpha baseline")
+	mustCLI(t, repo, "update", id, "--system", "beta")
+	runGit(t, repo, "add", ".keel/req")
+	mustCLI(t, repo, "update", id, "--system", "gamma")
+
+	type row struct {
+		ID, Change string
+		Systems    []string
+		Before     []string `json:"before_systems"`
+		After      []string `json:"after_systems"`
+	}
+	for _, tc := range []struct {
+		name                       string
+		affected, context, systems []string
+		association, tsv           string
+		includeBeta                bool
+	}{
+		{"default", nil, []string{"--diff"}, []string{"alpha", "beta", "gamma"}, "alpha → gamma; staged: beta", "alpha->gamma; staged: beta", true},
+		{"explicit base", []string{"--base", "HEAD"}, []string{"--base", "HEAD"}, []string{"alpha", "gamma"}, "alpha → gamma", "alpha->gamma", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertRow := func(rows []row) {
+				t.Helper()
+				if len(rows) != 1 || rows[0].ID != id || rows[0].Change != "modified" ||
+					!slices.Equal(rows[0].Before, []string{"alpha"}) || !slices.Equal(rows[0].After, []string{"gamma"}) ||
+					!slices.Equal(rows[0].Systems, tc.systems) {
+					t.Errorf("want one alpha → gamma row with systems %v, got %+v", tc.systems, rows)
+				}
+			}
+			affected := append([]string{"affected"}, tc.affected...)
+			context := append([]string{"context"}, tc.context...)
+			var rows []row
+			assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, append(affected, "--json")...)), &rows))
+			assertRow(rows)
+			var payload struct {
+				Packet struct {
+					Changes []row `json:"knowledge_changes"`
+				}
+			}
+			assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, append(context, "--json")...)), &payload))
+			assertRow(payload.Packet.Changes)
+			assertContains(t, mustCLI(t, repo, append(affected, "--tsv")...), "\t"+tc.tsv+"\t")
+			for _, args := range [][]string{affected, context} {
+				out := mustCLI(t, repo, args...)
+				assertContains(t, out, "knowledge: modified ["+tc.association+"]")
+				if strings.Count(out, id) != 1 {
+					t.Errorf("expected one mention of %s in:\n%s", id, out)
+				}
+				if args[0] == "context" && strings.Contains(out, betaRule) != tc.includeBeta {
+					t.Errorf("wrong selection of beta's rule in:\n%s", out)
+				}
+			}
+		})
+	}
+}
+
 func TestStagedKnowledgeAdditionSurvivesUnstagedRemoval(t *testing.T) {
 	repo := initGitRepo(t)
 	mustCLI(t, repo, "init")

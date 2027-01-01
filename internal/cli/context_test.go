@@ -1,12 +1,42 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestEmptyContextHonorsBudget(t *testing.T) {
+	repo := initSystemRepo(t)
+	for _, tc := range []struct{ selector, message string }{
+		{"--map", "No active systems.\n"},
+		{"--diff", "No matching active requirements.\n"},
+	} {
+		t.Run(tc.selector, func(t *testing.T) {
+			if got := mustCLI(t, repo, "context", tc.selector); got != tc.message {
+				t.Errorf("default empty output = %q, want %q", got, tc.message)
+			}
+			args := []string{"context", tc.selector, "--budget", "1"}
+			text := mustCLI(t, repo, args...)
+			if text != "...\n" {
+				t.Errorf("empty output at budget 1 = %q, want bounded marker", text)
+			}
+			var payload struct {
+				Rendered struct {
+					Text   string
+					Tokens int
+				}
+			}
+			assertNoError(t, json.Unmarshal([]byte(mustCLI(t, repo, append(args, "--json")...)), &payload))
+			if payload.Rendered.Text != text || payload.Rendered.Tokens != 1 {
+				t.Errorf("JSON rendering does not match bounded text: %+v", payload.Rendered)
+			}
+		})
+	}
+}
 
 func setupContextFixture(t *testing.T) (repo string, ids map[string]string) {
 	t.Helper()

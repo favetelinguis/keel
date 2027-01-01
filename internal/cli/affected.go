@@ -60,9 +60,8 @@ func newAffectedCommand(opts Options) *cobra.Command {
 					}
 					meta := r.Meta
 					if r.Change != "" {
-						if before, after := strings.Join(r.BeforeSystems, ","), strings.Join(r.AfterSystems, ","); r.Change == "modified" && before != after {
-							membership = before + "->" + after
-						}
+						c := check.KnowledgeChange{Change: r.Change, Systems: r.Systems, BeforeSystems: r.BeforeSystems, AfterSystems: r.AfterSystems}
+						membership = c.Associations(",", "->")
 						switch {
 						case meta != "":
 							meta += ";"

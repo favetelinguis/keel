@@ -13,7 +13,7 @@ import (
 )
 
 // KnowledgeChange describes a tracked record delta, not implementation ownership.
-// Systems is the union of the applicable memberships on both sides.
+// Systems is the union of the memberships across the compared snapshots.
 type KnowledgeChange struct {
 	ID            string           `json:"id"`
 	Type          model.EntityType `json:"type"`
@@ -26,18 +26,35 @@ type KnowledgeChange struct {
 
 // AssociationSuffix formats membership without implying ownership of a global Term.
 func (c KnowledgeChange) AssociationSuffix() string {
-	if len(c.Systems) == 0 {
-		return ""
+	if associations := c.Associations(", ", " → "); associations != "" {
+		return " [" + associations + "]"
 	}
-	before, after := strings.Join(c.BeforeSystems, ", "), strings.Join(c.AfterSystems, ", ")
-	if c.Change == "modified" && before != after {
-		return " [" + before + " → " + after + "]"
+	return ""
+}
+
+// Associations formats endpoint membership and any additional staged membership.
+func (c KnowledgeChange) Associations(separator, arrow string) string {
+	before, after := strings.Join(c.BeforeSystems, separator), strings.Join(c.AfterSystems, separator)
+	if c.Change == "modified" {
+		var stagedOnly []string
+		for _, slug := range c.Systems {
+			if !slices.Contains(c.BeforeSystems, slug) && !slices.Contains(c.AfterSystems, slug) {
+				stagedOnly = append(stagedOnly, slug)
+			}
+		}
+		if len(stagedOnly) > 0 {
+			return before + arrow + after + "; staged: " + strings.Join(stagedOnly, separator)
+		}
+		if before != after {
+			return before + arrow + after
+		}
 	}
-	return " [" + strings.Join(c.Systems, ", ") + "]"
+	return strings.Join(c.Systems, separator)
 }
 
 // GitImpact separates implementation paths from Store deltas. Without a base,
-// it considers both HEAD-to-index and index-to-worktree; untracked files are ignored.
+// it considers both HEAD-to-index and index-to-worktree. An explicit base
+// compares that tree directly to the worktree. Untracked files are ignored.
 func GitImpact(root, baseRef string) (paths []string, knowledge []KnowledgeChange, err error) {
 	var comparisons [][]string
 	if base := strings.TrimSpace(baseRef); base != "" {
@@ -56,15 +73,17 @@ func GitImpact(root, baseRef string) (paths []string, knowledge []KnowledgeChang
 		if _, _, ok := knowledgePath(path); !ok {
 			return
 		}
+		delta := blobDelta{before: before, after: after}
 		if prior, ok := deltas[path]; ok {
-			before = prior.before
+			delta.before = prior.before
+			delta.index = prior.after
 			// An indexed addition can have been deleted from the worktree.
 			// It is still a staged change, so use the indexed record in that case.
-			if before == "" && after == "" {
-				after = prior.after
+			if delta.before == "" && delta.after == "" {
+				delta.after, delta.index = delta.index, ""
 			}
 		}
-		deltas[path] = blobDelta{before, after}
+		deltas[path] = delta
 	}
 	for _, comparison := range comparisons {
 		// Classify both sides of a move independently, even when it crosses
@@ -115,7 +134,7 @@ func GitImpact(root, baseRef string) (paths []string, knowledge []KnowledgeChang
 	return paths, knowledge, nil
 }
 
-type blobDelta struct{ before, after string }
+type blobDelta struct{ before, index, after string }
 
 func knowledgePath(path string) (model.EntityType, string, bool) {
 	parts := strings.Split(path, "/")
@@ -148,7 +167,11 @@ func readKnowledgeChange(root, path string, delta blobDelta) (KnowledgeChange, e
 	case delta.after == "":
 		c.Change, c.Title = "deleted", before.Title
 	}
-	c.Systems = append(slices.Clone(c.BeforeSystems), c.AfterSystems...)
+	staged, err := readKnowledgeSide(root, path, kind, delta.index)
+	if err != nil {
+		return KnowledgeChange{}, err
+	}
+	c.Systems = append(slices.Concat(c.BeforeSystems, c.AfterSystems), staged.Systems...)
 	slices.Sort(c.Systems)
 	c.Systems = slices.Compact(c.Systems)
 	return c, nil

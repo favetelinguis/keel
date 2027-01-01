@@ -266,8 +266,8 @@ func applyRecordYAML(
 			resolveAction(existed), req.ID, req.Title, st.RelPath(path), req.ID), nil
 
 	case model.TypeSystem:
-		var sys model.System
-		if err := yaml.Unmarshal(data, &sys); err != nil {
+		sys, err := store.DecodeSystemYAML(data)
+		if err != nil {
 			return "", fmt.Errorf("parse system YAML: %w", err)
 		}
 		if sys.ID == "" && ao.AllowGenerateID {

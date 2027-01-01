@@ -67,9 +67,7 @@ func (s *Store) LoadPolicy() (model.Policy, error) {
 		}
 		return pol, fmt.Errorf("read %s: %w", PolicyFileName, err)
 	}
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&pol); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeKnownFields(data, &pol); err != nil && !errors.Is(err, io.EOF) {
 		return pol, fmt.Errorf("parse %s: %w", PolicyFileName, err)
 	}
 	return pol, nil
@@ -131,13 +129,7 @@ func LoadTermFile(path string) (model.Term, error) {
 
 // DecodeTermYAML rejects unknown fields, including obsolete System membership.
 func DecodeTermYAML(data []byte) (model.Term, error) {
-	var t model.Term
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&t); err != nil {
-		return model.Term{}, err
-	}
-	return t, nil
+	return decodeRecordYAML[model.Term](data)
 }
 
 // SaveIssue atomically writes an Issue as canonical YAML under .keel/issue/<id>.yaml.
@@ -177,13 +169,7 @@ func LoadIssueFile(path string) (model.Issue, error) {
 
 // DecodeIssueYAML rejects unknown fields, including the retired singular system key.
 func DecodeIssueYAML(data []byte) (model.Issue, error) {
-	var iss model.Issue
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&iss); err != nil {
-		return model.Issue{}, err
-	}
-	return iss, nil
+	return decodeRecordYAML[model.Issue](data)
 }
 
 // LoadAllIssues loads all Issue YAML files from .keel/issue/.
@@ -252,13 +238,7 @@ func LoadADRFile(path string) (model.ADR, error) {
 
 // DecodeADRYAML rejects unknown fields, including retired lifecycle metadata.
 func DecodeADRYAML(data []byte) (model.ADR, error) {
-	var a model.ADR
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&a); err != nil {
-		return model.ADR{}, err
-	}
-	return a, nil
+	return decodeRecordYAML[model.ADR](data)
 }
 
 // ReqPath returns the canonical YAML file path for a Requirement ID.
@@ -303,13 +283,7 @@ func LoadReqFile(path string) (model.Requirement, error) {
 
 // DecodeReqYAML rejects unknown fields, including retired authoring fields.
 func DecodeReqYAML(data []byte) (model.Requirement, error) {
-	var r model.Requirement
-	dec := yaml.NewDecoder(bytes.NewReader(data))
-	dec.KnownFields(true)
-	if err := dec.Decode(&r); err != nil {
-		return model.Requirement{}, err
-	}
-	return r, nil
+	return decodeRecordYAML[model.Requirement](data)
 }
 
 // SystemPath returns the canonical YAML file path for a System ID.
@@ -355,11 +329,55 @@ func LoadSystemFile(path string) (model.System, error) {
 	if err != nil {
 		return model.System{}, err
 	}
-	var sys model.System
-	if err := yaml.Unmarshal(data, &sys); err != nil {
+	sys, err := DecodeSystemYAML(data)
+	if err != nil {
 		return model.System{}, fmt.Errorf("parse system %s: %w", path, err)
 	}
 	return sys, nil
+}
+
+// DecodeSystemYAML checks the shape of scope before YAML can coerce scalars
+// to strings or silently skip null entries in a []string.
+func DecodeSystemYAML(data []byte) (model.System, error) {
+	var fields map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return model.System{}, err
+	}
+	if scope, ok := fields["scope"]; ok {
+		node := yamlAliasTarget(&scope)
+		if node.Kind != yaml.SequenceNode || node.ShortTag() != "!!seq" {
+			return model.System{}, errors.New("scope must be a sequence of path strings; correct the paths or omit scope")
+		}
+		for i, item := range node.Content {
+			item = yamlAliasTarget(item)
+			if item.Kind != yaml.ScalarNode || item.ShortTag() != "!!str" {
+				return model.System{}, fmt.Errorf("scope[%d] must be a string path; correct the path or omit scope", i)
+			}
+		}
+	}
+	return decodeRecordYAML[model.System](data)
+}
+
+func yamlAliasTarget(node *yaml.Node) *yaml.Node {
+	if node.Kind == yaml.AliasNode {
+		return node.Alias
+	}
+	return node
+}
+
+func decodeRecordYAML[T any](data []byte) (T, error) {
+	var record T
+	if err := decodeKnownFields(data, &record); err != nil {
+		var zero T
+		return zero, err
+	}
+	return record, nil
+}
+
+func decodeKnownFields(data []byte, dst any) error {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	return dec.Decode(dst)
 }
 
 // ListSystems loads all Systems sorted by slug, then ID.

@@ -195,6 +195,49 @@ func TestSystemScopeWrites(t *testing.T) {
 	}
 }
 
+func TestSystemScopeRejectsInvalidYAMLTypes(t *testing.T) {
+	for _, tc := range []struct{ scope, diagnostic string }{
+		{"[null]", "scope[0] must be a string"},
+		{"[tracked.txt, null]", "scope[1] must be a string"},
+		{"[true]", "scope[0] must be a string"},
+		{"[123]", "scope[0] must be a string"},
+		{"[[tracked.txt]]", "scope[0] must be a string"},
+		{"[{path: tracked.txt}]", "scope[0] must be a string"},
+		{"tracked.txt", "scope must be a sequence"},
+		{"{path: tracked.txt}", "scope must be a sequence"},
+		{"null", "scope must be a sequence"},
+	} {
+		t.Run(tc.scope, func(t *testing.T) {
+			repo := initSystemRepo(t, "tracked.txt", "true", "123")
+			id := addSystem(t, repo, "reader", "tracked.txt")
+			path := ".keel/system/" + id + ".yaml"
+			before, err := os.ReadFile(filepath.Join(repo, path))
+			assertNoError(t, err)
+			bad := strings.Replace(string(before), "scope:\n  - tracked.txt\n", "scope: "+tc.scope+"\n", 1)
+			if bad == string(before) {
+				t.Fatalf("fixture substitution failed:\n%s", before)
+			}
+
+			t.Run("apply", func(t *testing.T) {
+				res := execCLIWithInput(t, repo, strings.NewReader(bad), "apply", "-f", "-")
+				assertExitCode(t, res, 1)
+				assertContains(t, res.Stderr, tc.diagnostic, "omit scope")
+				after, err := os.ReadFile(filepath.Join(repo, path))
+				assertNoError(t, err)
+				if string(after) != string(before) {
+					t.Fatalf("failed apply changed the prior record:\n%s", after)
+				}
+			})
+			t.Run("check", func(t *testing.T) {
+				writeRepoFile(t, repo, path, bad)
+				res := execCLI(t, repo, "check")
+				assertExitCode(t, res, 1)
+				assertContains(t, res.Stderr, id, tc.diagnostic, "omit scope")
+			})
+		})
+	}
+}
+
 func TestSystemScopeRecoveryAfterMove(t *testing.T) {
 	repo := initSystemRepo(t, "before.txt")
 	addSystem(t, repo, "reader", "before.txt")
