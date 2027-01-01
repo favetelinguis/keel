@@ -231,7 +231,7 @@ func loadAndValidateStore(st *store.Store, pol model.Policy, report *Report) (*l
 				continue
 			}
 			recordID(t.ID, rel)
-			if err := t.Validate(slugs); err != nil {
+			if err := t.Validate(); err != nil {
 				report.Add(Diagnostic{
 					Severity: SeverityError,
 					Rule:     "schema",

@@ -70,9 +70,6 @@ func newShowCommand(opts Options) *cobra.Command {
 					return enc.Encode(term)
 				}
 				_, _ = fmt.Fprintf(opts.Stdout, "%s %s\n", cyan(term.ID), bold(term.Name))
-				if term.System != "" {
-					_, _ = fmt.Fprintf(opts.Stdout, "System:     %s\n", term.System)
-				}
 				_, _ = fmt.Fprintf(opts.Stdout, "Definition: %s\n", term.Definition)
 				if len(term.Avoid) > 0 {
 					_, _ = fmt.Fprintf(opts.Stdout, "Avoid:      %s\n", strings.Join(term.Avoid, ", "))

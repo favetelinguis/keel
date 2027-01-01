@@ -76,20 +76,19 @@ func ValidateID(id string, expectedType EntityType) error {
 	return nil
 }
 
-// Term is a canonical domain concept with a tight definition and explicit avoid[] synonyms.
+// Term is global vocabulary with a canonical name, a tight definition, and optional avoided synonyms.
 type Term struct {
 	ID         string    `yaml:"id" json:"id"`
 	Type       string    `yaml:"type" json:"type"`
 	Name       string    `yaml:"name" json:"name"`
 	Definition string    `yaml:"definition" json:"definition"`
 	Avoid      []string  `yaml:"avoid,omitempty" json:"avoid,omitempty"`
-	System     string    `yaml:"system,omitempty" json:"system,omitempty"`
 	CreatedAt  time.Time `yaml:"created_at" json:"created_at"`
 	UpdatedAt  time.Time `yaml:"updated_at" json:"updated_at"`
 }
 
-// Validate checks schema invariants, brevity caps, and declared System membership.
-func (t Term) Validate(systems []string) error {
+// Validate checks schema invariants and the definition length cap.
+func (t Term) Validate() error {
 	if err := ValidateID(t.ID, TypeTerm); err != nil {
 		return err
 	}
@@ -104,9 +103,6 @@ func (t Term) Validate(systems []string) error {
 	}
 	if n := utf8.RuneCountInString(t.Definition); n > MaxTermDefinitionChars {
 		return fmt.Errorf("term definition exceeds %d character cap (%d chars)", MaxTermDefinitionChars, n)
-	}
-	if err := ValidateSystem(t.System, systems); err != nil {
-		return err
 	}
 	if t.CreatedAt.IsZero() {
 		return errors.New("created_at is required")

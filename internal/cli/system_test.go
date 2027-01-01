@@ -300,22 +300,16 @@ func TestSystemCheck(t *testing.T) {
 
 	t.Run("membership and deprecation", func(t *testing.T) {
 		repo := initSystemRepo(t, "a/f.go")
-		mustCLI(t, repo, "new", "term", "Widget", "--definition", "A thing", "--system", "old", "--avoid", "gizmo")
-		assertContains(t, mustCLI(t, repo, "check"), "0 errors")
-		addSystem(t, repo, "a", "a")
-		res := execCLI(t, repo, "check")
-		assertExitCode(t, res, 1)
-		assertContains(t, res.Stderr, "unknown system")
-
 		writeRepoFile(t, repo, "old/f.go", "x")
 		addSystem(t, repo, "old", "old")
+		mustCLI(t, repo, "new", "issue", "Old task", "--system", "old")
 		out := mustCLI(t, repo, "new", "adr", "Old choice", "--decision", "d", "--system", "old")
 		adrID := regexp.MustCompile(`ADR-\d{8}-[0-9a-f]{4}`).FindString(out)
 		mustCLI(t, repo, "update", adrID, "--accept")
 		mustCLI(t, repo, "update", "old", "--status", "deprecated")
-		res = execCLI(t, repo, "check")
+		res := execCLI(t, repo, "check")
 		assertExitCode(t, res, 0)
-		assertContains(t, res.Stderr, "deprecated_system_ref", "TERM-")
+		assertContains(t, res.Stderr, "deprecated_system_ref", "ISS-")
 		if strings.Contains(res.Stderr, adrID) {
 			t.Fatalf("sealed ADR must stay clean:\n%s", res.Stderr)
 		}
@@ -324,9 +318,21 @@ func TestSystemCheck(t *testing.T) {
 	t.Run("lints scan system prose", func(t *testing.T) {
 		repo := initSystemRepo(t, "a.md")
 		mustCLI(t, repo, "new", "term", "Widget", "--definition", "A thing", "--avoid", "gizmo")
-		mustCLI(t, repo, "new", "system", "A", "--slug", "a", "--summary", "Owns the **Unknown** gizmo", "--scope", "a.md")
+		mustCLI(t, repo, "new", "term", "Spindle", "--definition", "An unreferenced concept")
+		mustCLI(t, repo, "new", "system", "A", "--slug", "a", "--summary", "Owns the **Widget** and **Unknown** gizmo", "--scope", "a.md")
+		out := mustCLI(t, repo, "context", "--system", "a")
+		assertContains(t, out, "## Terms", "**Widget**: A thing")
+		if strings.Contains(out, "Spindle") {
+			t.Fatalf("unreferenced Term leaked into context:\n%s", out)
+		}
+		writeRepoFile(t, repo, ".keel/policy.yaml", "check:\n  glossary_avoid: warn\n  undefined_bold_term: error\n")
 		res := execCLI(t, repo, "check")
-		assertContains(t, res.Stderr, "glossary_avoid", "undefined_bold_term")
+		assertExitCode(t, res, 1)
+		for _, want := range []string{`\[warn\][^\n]*\(glossary_avoid\)[^\n]*gizmo`, `\[error\][^\n]*\(undefined_bold_term\)[^\n]*Unknown`} {
+			if !regexp.MustCompile(want).MatchString(res.Stderr) {
+				t.Fatalf("missing diagnostic matching %q:\n%s", want, res.Stderr)
+			}
+		}
 	})
 }
 

@@ -17,7 +17,7 @@ import (
 	"github.com/favetelinguis/keel/internal/store"
 )
 
-const schemaVersion = 5
+const schemaVersion = 6
 
 const schemaSQL = `
 CREATE TABLE IF NOT EXISTS file_state (
@@ -436,7 +436,6 @@ func parseEntityRow(f *store.EntityFile) (EntityRow, []string, error) {
 			Type:      string(model.TypeTerm),
 			Status:    "active",
 			Meta:      "",
-			System:    t.System,
 			Title:     t.Name,
 			Body:      t.Definition,
 			Avoid:     strings.Join(t.Avoid, ", "),

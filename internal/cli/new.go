@@ -156,14 +156,13 @@ func newNewTermCommand(opts Options) *cobra.Command {
 	var (
 		definition string
 		avoid      []string
-		system     string
 		template   bool
 		editFlag   bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "term [name]",
-		Short: "Create a new canonical domain Term",
+		Short: "Create a global glossary Term",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			now := opts.Clock().UTC().Truncate(time.Second)
@@ -183,7 +182,6 @@ func newNewTermCommand(opts Options) *cobra.Command {
 					Name:       sampleName,
 					Definition: "Concise definition (<=280 chars), bolding related **Terms**.",
 					Avoid:      []string{"retired synonym"},
-					System:     system,
 					CreatedAt:  now,
 					UpdatedAt:  now,
 				}
@@ -206,10 +204,6 @@ func newNewTermCommand(opts Options) *cobra.Command {
 			if err != nil {
 				return failErr(opts, 1, err)
 			}
-			systems, err := st.SystemSlugs()
-			if err != nil {
-				return failErr(opts, 1, err)
-			}
 
 			id, err := model.GenerateID(model.TypeTerm, now, opts.Rand)
 			if err != nil {
@@ -222,11 +216,10 @@ func newNewTermCommand(opts Options) *cobra.Command {
 				Name:       strings.TrimSpace(args[0]),
 				Definition: strings.TrimSpace(definition),
 				Avoid:      cleanStrings(avoid),
-				System:     strings.TrimSpace(system),
 				CreatedAt:  now,
 				UpdatedAt:  now,
 			}
-			if err := term.Validate(systems); err != nil {
+			if err := term.Validate(); err != nil {
 				return failErr(opts, 1, err)
 			}
 
@@ -243,7 +236,6 @@ func newNewTermCommand(opts Options) *cobra.Command {
 
 	cmd.Flags().StringVarP(&definition, "definition", "d", "", "concise term definition (<=280 chars)")
 	cmd.Flags().StringSliceVar(&avoid, "avoid", nil, "avoided synonym(s) (repeatable or comma-separated)")
-	cmd.Flags().StringVar(&system, "system", "", "optional declared System slug")
 	cmd.Flags().BoolVar(&template, "template", false, "print a starter Term YAML document to stdout without writing")
 	cmd.Flags().BoolVar(&editFlag, "edit", false, "open a starter Term YAML template in $EDITOR and validate on save")
 	return cmd

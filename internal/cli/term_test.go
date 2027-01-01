@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,6 +34,14 @@ func TestNewTermTemplate(t *testing.T) {
 		t.Fatalf("expected type=term, got %v", doc["type"])
 	}
 
+	if _, ok := doc["system"]; ok {
+		t.Fatalf("obsolete membership in template: %s", res.Stdout)
+	}
+	help := mustCLI(t, repo, "new", "term", "--help")
+	if strings.Contains(help, "--system") {
+		t.Fatalf("obsolete flag in help: %s", help)
+	}
+
 	// Must not write anything to .keel/term/
 	termDir := filepath.Join(repo, ".keel", "term")
 	if _, err := os.Stat(termDir); err == nil {
@@ -47,8 +56,6 @@ func TestNewTermCreateAndValidation(t *testing.T) {
 	repo := initGitRepo(t)
 	assertExitCode(t, execCLI(t, repo, "init"), 0)
 
-	declareSystems(t, repo, "core", "cli")
-
 	t.Run("creates canonical YAML with creation-time ID", func(t *testing.T) {
 		res := execCLICustom(t, cli.Options{
 			WorkDir: repo,
@@ -58,7 +65,6 @@ func TestNewTermCreateAndValidation(t *testing.T) {
 			"--definition", "A single budget-capped summary assembled dynamically by the **Index**.",
 			"--avoid", "prompt dump",
 			"--avoid", "doc bundle",
-			"--system", "core",
 		)
 		assertExitCode(t, res, 0)
 		if res.Stderr != "" {
@@ -81,15 +87,19 @@ func TestNewTermCreateAndValidation(t *testing.T) {
 			Name       string   `yaml:"name"`
 			Definition string   `yaml:"definition"`
 			Avoid      []string `yaml:"avoid"`
-			System     string   `yaml:"system"`
 			CreatedAt  string   `yaml:"created_at"`
 			UpdatedAt  string   `yaml:"updated_at"`
 		}
 		assertNoError(t, yaml.Unmarshal(data, &parsed))
+		var fields map[string]any
+		assertNoError(t, yaml.Unmarshal(data, &fields))
+		if _, ok := fields["system"]; ok {
+			t.Fatalf("obsolete membership in canonical YAML:\n%s", data)
+		}
 		if !regexp.MustCompile(`^TERM-\d{8}-[0-9a-f]{4}$`).MatchString(parsed.ID) {
 			t.Fatalf("invalid ID format: %s", parsed.ID)
 		}
-		if parsed.Type != "term" || parsed.Name != "Context Packet" || parsed.System != "core" {
+		if parsed.Type != "term" || parsed.Name != "Context Packet" {
 			t.Fatalf("unexpected parsed term: %+v", parsed)
 		}
 		if len(parsed.Avoid) != 2 || parsed.Avoid[0] != "prompt dump" || parsed.Avoid[1] != "doc bundle" {
@@ -115,14 +125,17 @@ func TestNewTermCreateAndValidation(t *testing.T) {
 		}
 	})
 
-	t.Run("validates declared system when systems is configured", func(t *testing.T) {
-		res := execCLI(t, repo, "new", "term", "BadSys", "--definition", "Valid def.", "--system", "unknown")
-		assertExitCode(t, res, 1)
-		if res.Stdout != "" {
-			t.Fatalf("expected empty stdout on error, got: %s", res.Stdout)
+	t.Run("rejects the removed flag without creating a record", func(t *testing.T) {
+		declareSystems(t, repo, "core")
+		res := execCLI(t, repo, "new", "term", "BadSys", "--definition", "Valid def.", "--system", "core")
+		if res.ExitCode == 0 {
+			t.Fatalf("obsolete --system flag succeeded: %s", res.Stdout)
 		}
-		if !strings.Contains(res.Stderr, "unknown") {
-			t.Fatalf("expected system validation error on stderr, got: %s", res.Stderr)
+		assertContains(t, res.Stderr, "unknown flag: --system")
+		entries, err := os.ReadDir(filepath.Join(repo, ".keel", "term"))
+		assertNoError(t, err)
+		if len(entries) != 1 || entries[0].Name() != "TERM-20260405-abcd.yaml" {
+			t.Fatalf("rejected create changed the Store: %v", entries)
 		}
 	})
 }
@@ -170,6 +183,55 @@ updated_at: 2026-04-05T10:00:00Z
 		}
 	})
 
+	t.Run("rejects obsolete membership on create and update", func(t *testing.T) {
+		repo := initGitRepo(t)
+		mustCLI(t, repo, "init")
+		assertExitCode(t, execCLIWithInput(t, repo, strings.NewReader(yamlInput), "apply", "-f", "-"), 0)
+		termDir := filepath.Join(repo, ".keel", "term")
+		path := filepath.Join(termDir, "TERM-20260405-1111.yaml")
+		before, err := os.ReadFile(path)
+		assertNoError(t, err)
+		for _, field := range []string{"system: core", "systems: [core]"} {
+			for _, id := range []string{"TERM-20260405-1111", "TERM-20260405-2222"} {
+				input := strings.Replace(yamlInput, "TERM-20260405-1111", id, 1) + field + "\n"
+				res := execCLIWithInput(t, repo, strings.NewReader(input), "apply", "-f", "-")
+				assertExitCode(t, res, 1)
+				assertContains(t, res.Stderr, "field "+strings.SplitN(field, ":", 2)[0]+" not found")
+			}
+		}
+		after, err := os.ReadFile(path)
+		assertNoError(t, err)
+		if !bytes.Equal(before, after) {
+			t.Fatalf("rejected updates changed the record:\n%s", after)
+		}
+		if _, err := os.Stat(filepath.Join(termDir, "TERM-20260405-2222.yaml")); !os.IsNotExist(err) {
+			t.Fatalf("rejected creates should leave no record, stat error: %v", err)
+		}
+	})
+
+	t.Run("edited definition and synonyms survive an Index rebuild", func(t *testing.T) {
+		repo := initGitRepo(t)
+		mustCLI(t, repo, "init")
+		assertExitCode(t, execCLIWithInput(t, repo, strings.NewReader(yamlInput), "apply", "-f", "-"), 0)
+		editor := writeFakeEditor(t, t.TempDir(), "edit-term.sh", `sed -i.bak -e 's/canonical YAML records/an edited glossary definition/' -e 's/vault/repository vault/' "$1"`)
+		res := execCLIWithEnv(t, repo, append(os.Environ(), "EDITOR="+editor), "edit", "store")
+		assertExitCode(t, res, 0)
+		indexPath := filepath.Join(repo, ".keel", "index.db")
+		assertNoError(t, os.Remove(indexPath))
+
+		shown := mustCLI(t, repo, "show", "Store", "--json")
+		assertContains(t, shown, "TERM-20260405-1111", "an edited glossary definition", "repository vault", "wiki")
+		for _, synonym := range []string{"vault", "wiki"} {
+			found := mustCLI(t, repo, "search", synonym, "--json")
+			assertContains(t, found, "TERM-20260405-1111", "an edited glossary definition", "repository vault", "wiki")
+			var hits []map[string]any
+			assertNoError(t, json.Unmarshal([]byte(found), &hits))
+			if len(hits) != 1 || hits[0]["system"] != nil || hits[0]["systems"] != nil {
+				t.Fatalf("unexpected search results: %s", found)
+			}
+		}
+	})
+
 	t.Run("rejects invalid schema or cap on stdin", func(t *testing.T) {
 		badYAML := "id: TERM-20260405-2222\ntype: term\nname: Bad\ndefinition: " + strings.Repeat("x", 281) + "\n"
 		res := execCLIWithInput(t, repo, strings.NewReader(badYAML), "apply", "-f", "-")
@@ -196,7 +258,6 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 	}, "new", "term", "Store",
 		"--definition", "The Git-tracked .keel/ directory holding canonical YAML files.",
 		"--avoid", "vault,wiki",
-		"--system", "core",
 	), 0)
 
 	assertExitCode(t, execCLICustom(t, cli.Options{
@@ -206,7 +267,6 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 	}, "new", "term", "Frontier",
 		"--definition", "The set of open, unblocked, unassigned issues eligible next.",
 		"--avoid", "backlog,sprint",
-		"--system", "cli",
 	), 0)
 
 	t.Run("list human, tsv, json, filters, and limit truncation", func(t *testing.T) {
@@ -222,21 +282,24 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 			t.Fatalf("expected NEXT: footer in human mode:\n%s", res.Stdout)
 		}
 
-		// --system filter + --tsv
-		tsvRes := execCLI(t, repo, "list", "--type", "term", "--system", "core", "--tsv")
+		filtered := mustCLI(t, repo, "list", "--type", "term", "--system", "core", "--tsv")
+		if filtered != "" {
+			t.Fatalf("global Terms matched a System filter: %s", filtered)
+		}
+		tsvRes := execCLI(t, repo, "list", "--type", "term", "--limit", "1", "--tsv")
 		assertExitCode(t, tsvRes, 0)
 		if strings.Contains(tsvRes.Stdout, "NEXT:") {
 			t.Fatalf("NEXT: footer must be suppressed in --tsv mode:\n%s", tsvRes.Stdout)
 		}
 		lines := strings.Split(strings.TrimSpace(tsvRes.Stdout), "\n")
 		if len(lines) != 1 {
-			t.Fatalf("expected 1 tsv line for system=core, got %d:\n%s", len(lines), tsvRes.Stdout)
+			t.Fatalf("expected 1 TSV line with --limit 1, got %d:\n%s", len(lines), tsvRes.Stdout)
 		}
 		cols := strings.Split(lines[0], "\t")
 		if len(cols) != 7 {
 			t.Fatalf("expected 7 tsv columns (id\\ttype\\tkind\\tstatus\\tmeta\\tsystem\\ttitle), got %d: %q", len(cols), lines[0])
 		}
-		if cols[0] != "TERM-20260405-0001" || cols[1] != "term" || cols[2] != "" || cols[5] != "core" || cols[6] != "Store" {
+		if cols[0] != "TERM-20260405-0001" || cols[1] != "term" || cols[2] != "" || cols[5] != "" || cols[6] != "Store" {
 			t.Fatalf("unexpected tsv columns: %#v", cols)
 		}
 
@@ -246,8 +309,13 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		if strings.Contains(jsonRes.Stdout, "NEXT:") {
 			t.Fatalf("NEXT: footer must be suppressed in --json mode:\n%s", jsonRes.Stdout)
 		}
-		if !strings.Contains(jsonRes.Stdout, `"TERM-20260405-0001"`) {
-			t.Fatalf("expected JSON output with term ID:\n%s", jsonRes.Stdout)
+		assertContains(t, jsonRes.Stdout, `"TERM-20260405-0001"`)
+		var rows []map[string]any
+		assertNoError(t, json.Unmarshal([]byte(jsonRes.Stdout), &rows))
+		for _, row := range rows {
+			if row["type"] == "term" && (row["system"] != nil || row["systems"] != nil) {
+				t.Fatalf("list output shows Term membership:\n%s", jsonRes.Stdout)
+			}
 		}
 
 		// --limit truncation hint
@@ -287,6 +355,12 @@ func TestListShowSearchAndIndexRebuild(t *testing.T) {
 		assertExitCode(t, jsonRes, 0)
 		if strings.Contains(jsonRes.Stdout, "NEXT:") || !strings.Contains(jsonRes.Stdout, `"name": "Store"`) {
 			t.Fatalf("unexpected --json output:\n%s", jsonRes.Stdout)
+		}
+
+		var term map[string]any
+		assertNoError(t, json.Unmarshal([]byte(jsonRes.Stdout), &term))
+		if term["system"] != nil || term["systems"] != nil || strings.Contains(byID.Stdout, "System:") {
+			t.Fatalf("show output shows Term membership:\n%s\n%s", jsonRes.Stdout, byID.Stdout)
 		}
 
 		missRes := execCLI(t, repo, "show", "TERM-20260405-0009")

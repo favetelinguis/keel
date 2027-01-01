@@ -4,10 +4,10 @@ Domain terms and requirements live in `.keel/` as typed `term` and `req` records
 
 ## Terms
 
-Create with:
+Terms define shared vocabulary across the repository. Create one with:
 
 ```bash
-keel new term "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoid "<synonym2>"
+keel new term "<Canonical Term>" --definition "<what it is>" --avoid "<synonym1>" --avoid "<synonym2>"
 ```
 
 ### Rules
@@ -16,7 +16,6 @@ keel new term "<Canonical Term>" --system "<system>" --avoid "<synonym1>" --avoi
 - **Keep definitions tight.** One or two sentences max. Define what it IS, not what it does.
 - **Bold other Terms inside a definition.** When a definition mentions another term, write it as `**Order**`, and let the sentence around it say how the two relate.
 - **Only include terms specific to this project's domain.** General programming concepts (timeouts, error types, utility patterns) don't belong.
-- **Scope with `--system <slug>`** when the term belongs to one **System**.
 
 ## Requirements
 

@@ -43,7 +43,7 @@ When the user states how something works, check whether the code agrees. If you 
 When a term is resolved or refined during a session, create or update it in `keel` right in that round — do not batch Terms until the end. Use the rules in [GLOSSARY-FORMAT.md](./GLOSSARY-FORMAT.md).
 
 ```bash
-keel new term "<Term>" --system "<system>" --avoid "<synonym>"
+keel new term "<Term>" --definition "<what it is>" --avoid "<synonym>"
 keel apply -f -   # update an existing Term inline
 ```
 
