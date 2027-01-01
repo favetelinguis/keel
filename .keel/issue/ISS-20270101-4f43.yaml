@@ -2,8 +2,9 @@ id: ISS-20270101-4f43
 type: issue
 kind: task
 title: Assemble context through Systems end to end
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-6f88
@@ -30,4 +31,4 @@ acceptance_criteria:
   - text: Add, commit and move real paths, updating only System scope among knowledge records. Assert --for, --diff/--base and affected follow the new paths, old paths cease to match, and Requirement and ADR YAML remain byte-identical. Record passing mise run check.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:48:23Z
