@@ -2,7 +2,7 @@ id: ISS-20270101-0162
 type: issue
 kind: epic
 title: Make Keel a lightweight, System-based knowledge store for planning and implementation
-status: open
+status: closed
 triage: ready-for-agent
 labels:
   - spec
@@ -136,5 +136,10 @@ comments:
   - author: epic-coordinator
     body: Build, lint, race suite, rebuilt check/affected, cold bootstrap, Store editorial and Issue history audit verified in ISS-20270101-da2a.
     created_at: 2027-01-01T12:23:02Z
+  - author: epic-coordinator
+    body: 'Final code review since d0f062f completed on both axes. Standards: budget fallback and unique omission counts fixed; GitImpact contract updated; stale Index concurrency regression strengthened; strict YAML decoding consolidated. Spec: retained staged and unstaged knowledge associations, rejected invalid null scope through apply/check, and exposed knowledge type and membership in the TUI. Follow-up 4898f77 accepted by merger; mise run check passed 280 race-enabled cases with lint/build/Store validation, and rebuilt affected and diff context worked. No outstanding findings.'
+    created_at: 2027-01-01T12:34:46Z
+close_reason: All ten child Issues closed, fifteen criteria verified, and both final review axes resolved.
+closed_at: 2027-01-01T12:34:46Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T12:23:02Z
+updated_at: 2027-01-01T12:34:46Z
