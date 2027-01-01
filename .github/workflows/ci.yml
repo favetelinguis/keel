@@ -32,16 +32,7 @@ jobs:
         run: go test -race ./...
 
       - name: Keel check
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          BASE_REF="${PR_BASE_SHA:-$PUSH_BEFORE_SHA}"
-          if [ -n "$BASE_REF" ] && git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
-            go run ./cmd/keel check --base "$BASE_REF"
-          else
-            go run ./cmd/keel check
-          fi
+        run: go run ./cmd/keel check
 
       - name: Validate release packaging
         uses: goreleaser/goreleaser-action@v7
