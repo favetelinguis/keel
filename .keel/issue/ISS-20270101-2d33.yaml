@@ -2,7 +2,7 @@ id: ISS-20270101-2d33
 type: issue
 kind: task
 title: Support multiple Systems on Issues
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -20,12 +20,18 @@ description: |
   Closes story 8 and the Issue portion of AC 4. Contributes to AC 3 (membership infrastructure), 8 (context) and 14 (history).
 acceptance_criteria:
   - text: CLI tests create, edit, update and apply Issues with zero, one and several Systems. Round trips preserve the intended set; invalid slugs, duplicate entries and retired singular input cannot silently produce invalid records.
-    done: false
+    done: true
   - text: With two participating Systems and an unrelated third, list and search match each participant exactly once and not the third, including after Index rebuild. Show and human, JSON and TSV results expose all memberships where applicable.
-    done: false
+    done: true
   - text: Context --issue tests retrieve both Systems, preserve explicit and text matches and avoid duplicate records. Existing tests for dependencies, Triage State, blocked work, acceptance and closure pass.
-    done: false
+    done: true
   - text: Compare converted Issue IDs, comments, history, edges and criteria with the prior Store, accounting for ordinary work updates. Record successful check with the rebuilt CLI and mise run check.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of 7679ccf verified zero/one/many memberships through all authoring paths, any-member filters through rebuild, deduplicated Issue context preserving other matches, and existing lifecycle regressions. Store comparison found only two converted membership fields. Rebuilt check and mise run check passed (282 race-enabled tests).
+    created_at: 2027-01-01T11:23:07Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T11:23:07Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:13:29Z
+updated_at: 2027-01-01T11:23:07Z

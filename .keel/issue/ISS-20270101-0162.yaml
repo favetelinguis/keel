@@ -88,7 +88,7 @@ acceptance_criteria:
   - text: 'Automated: CLI tests round-trip one and several declared Systems on Requirements and ADRs, reject absent or invalid membership including an empty System catalog, and verify any-member filtering and unique results through persisted YAML, list, show and search.'
     done: false
   - text: 'Automated: Issue tests cover zero, one and several Systems, retrieval from every member and intact dependency, triage and acceptance behavior; Term tests cover global definitions, avoided synonyms and rejection of Term System membership.'
-    done: false
+    done: true
   - text: 'Automated: Requirement creation, edit/apply and rendering tests cover summary-only and structured bodies. Removed fields and flags cannot silently persist; templates, help and machine output omit level, verification, anchors, scope, derived_from and sources.'
     done: false
   - text: 'Automated: ADR tests cover minimal and extended bodies, direct retrieval without a Requirement, replacement and removal after committing a baseline. Check passes, old decisions disappear from search/context and Git retains the old file. No acceptance, seals, supersession or sources surface remains.'
@@ -115,5 +115,8 @@ comments:
   - author: epic-coordinator
     body: Verified staged slice outcomes for System scope writes/recovery and concurrent Index rebuild in ISS-20270101-6f88 and ISS-20270101-8a74. Term portion of AC 4 verified in ISS-20270101-8bce.
     created_at: 2027-01-01T11:13:29Z
+  - author: epic-coordinator
+    body: Verified global Terms in ISS-20270101-8bce and multi-System Issue workflow in ISS-20270101-2d33.
+    created_at: 2027-01-01T11:23:07Z
 created_at: 2027-01-01T10:59:47Z
-updated_at: 2027-01-01T11:13:29Z
+updated_at: 2027-01-01T11:23:07Z
