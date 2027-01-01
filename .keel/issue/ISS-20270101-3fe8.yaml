@@ -2,8 +2,9 @@ id: ISS-20270101-3fe8
 type: issue
 kind: task
 title: Report knowledge changes separately from implementation impact
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-4f43
@@ -25,4 +26,4 @@ acceptance_criteria:
   - text: Mixed diffs and explicit --base tests distinguish code impact, downstream dependents and changed knowledge across supported human, JSON and TSV views. Record passing mise run check.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:19Z
+updated_at: 2027-01-01T11:56:14Z
