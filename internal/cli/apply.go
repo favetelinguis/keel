@@ -96,9 +96,14 @@ func applyRecordYAML(
 		return "", fmt.Errorf("cannot change record id from %q to %q", ao.ExpectedID, header.ID)
 	}
 
-	systems, err := st.SystemSlugs()
-	if err != nil {
-		return "", err
+	var systems []string
+	switch model.EntityType(header.Type) {
+	case model.TypeIssue, model.TypeADR, model.TypeReq:
+		var err error
+		systems, err = st.SystemSlugs()
+		if err != nil {
+			return "", err
+		}
 	}
 
 	verb := ao.Verb
@@ -118,8 +123,8 @@ func applyRecordYAML(
 
 	switch model.EntityType(header.Type) {
 	case model.TypeTerm:
-		var term model.Term
-		if err := yaml.Unmarshal(data, &term); err != nil {
+		term, err := store.DecodeTermYAML(data)
+		if err != nil {
 			return "", fmt.Errorf("parse term YAML: %w", err)
 		}
 		if term.ID == "" && ao.AllowGenerateID {
@@ -140,7 +145,7 @@ func applyRecordYAML(
 			term.CreatedAt = now
 		}
 		term.UpdatedAt = now
-		if err := term.Validate(systems); err != nil {
+		if err := term.Validate(); err != nil {
 			return "", err
 		}
 		path, err := st.SaveTerm(term)

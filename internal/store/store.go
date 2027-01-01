@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -146,9 +147,20 @@ func LoadTermFile(path string) (model.Term, error) {
 	if err != nil {
 		return model.Term{}, err
 	}
-	var t model.Term
-	if err := yaml.Unmarshal(data, &t); err != nil {
+	t, err := DecodeTermYAML(data)
+	if err != nil {
 		return model.Term{}, fmt.Errorf("parse term %s: %w", path, err)
+	}
+	return t, nil
+}
+
+// DecodeTermYAML rejects unknown fields, including obsolete System membership.
+func DecodeTermYAML(data []byte) (model.Term, error) {
+	var t model.Term
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&t); err != nil {
+		return model.Term{}, err
 	}
 	return t, nil
 }

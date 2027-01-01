@@ -36,7 +36,6 @@ name: Session Token
 definition: Signed bearer credential proving an authenticated user session.
 avoid:
   - cookie
-system: auth
 `
 	res = execCLIWithInput(t, repo, strings.NewReader(termRefYAML), "apply", "-f", "-")
 	if res.ExitCode != 0 {
@@ -47,7 +46,6 @@ system: auth
 	termUnrefYAML := `type: term
 name: Ledger Entry
 definition: Immutable double-entry accounting record in billing.
-system: billing
 `
 	res = execCLIWithInput(t, repo, strings.NewReader(termUnrefYAML), "apply", "-f", "-")
 	if res.ExitCode != 0 {
