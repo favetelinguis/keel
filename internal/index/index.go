@@ -4,11 +4,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
-	_ "modernc.org/sqlite"
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 
 	"github.com/favetelinguis/keel/internal/model"
 	"github.com/favetelinguis/keel/internal/store"
@@ -115,102 +118,189 @@ func (e *NotFoundError) Error() string {
 type Index struct {
 	db    *sql.DB
 	store *store.Store
+	lease *cacheLease
 }
 
 // Open opens (or transparently recreates) .keel/index.db and incrementally syncs it from the Store.
 func Open(st *store.Store) (*Index, error) {
-	dbPath := st.IndexPath()
-	db, err := openAndVerify(dbPath)
+	idx, err := openShared(st)
+	if !needsRebuild(err) {
+		return idx, err
+	}
+	if err := rebuildIfNeeded(st); err != nil {
+		return nil, fmt.Errorf("rebuild index: %w", err)
+	}
+	return openShared(st)
+}
+
+func openShared(st *store.Store) (*Index, error) {
+	lease, err := acquireCacheLease(st.IndexPath(), "deferred")
 	if err != nil {
-		removeDBFiles(dbPath)
-		db, err = createFreshDB(dbPath)
-		if err != nil {
-			return nil, fmt.Errorf("create index db: %w", err)
+		return nil, err
+	}
+	idx, err := openSynced(st)
+	if err != nil {
+		_ = lease.close()
+		return nil, err
+	}
+	idx.lease = lease
+	return idx, nil
+}
+
+// Close closes SQLite before releasing the lease that protects its files.
+func (idx *Index) Close() error {
+	return errors.Join(idx.db.Close(), idx.lease.close())
+}
+
+// The companion DB is only a lock target: no data is written to it and it is
+// never replaced. Its rollback-mode SHARED lock lets readers coexist, while
+// EXCLUSIVE waits for every open Index (and its WAL handles) to close.
+// SQLite releases both locks on process exit, including after a crash.
+type cacheLease struct {
+	db *sql.DB
+	tx *sql.Tx
+}
+
+func acquireCacheLease(path, mode string) (*cacheLease, error) {
+	db, err := openSQLite(path+".lock", mode)
+	if err != nil {
+		return nil, fmt.Errorf("open index lock: %w", err)
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("lock index: %w", err)
+	}
+	lease := &cacheLease{db: db, tx: tx}
+	// BEGIN DEFERRED does not lock until the first read.
+	var version int
+	if err := tx.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		_ = lease.close()
+		return nil, fmt.Errorf("read index lock: %w", err)
+	}
+	return lease, nil
+}
+
+func (l *cacheLease) close() error {
+	return errors.Join(l.tx.Rollback(), l.db.Close())
+}
+
+func openSQLite(path, mode string) (*sql.DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	u := url.URL{Path: filepath.ToSlash(abs)}
+	return sql.Open("sqlite", "file:"+u.EscapedPath()+"?_busy_timeout=10000&_synchronous=NORMAL&_txlock="+mode)
+}
+
+var errRebuild = errors.New("index needs rebuilding")
+
+func needsRebuild(err error) bool {
+	if errors.Is(err, errRebuild) {
+		return true
+	}
+	var sqliteErr *sqlite.Error
+	if errors.As(err, &sqliteErr) {
+		switch sqliteErr.Code() & 0xff { // Primary code, ignoring extended bits.
+		case sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB:
+			return true
 		}
 	}
+	return false
+}
 
+func openSynced(st *store.Store) (_ *Index, err error) {
+	path := st.IndexPath()
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return nil, errRebuild
+	} else if err != nil {
+		return nil, err
+	}
+	db, err := openSQLite(path, "immediate")
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = db.Close()
+		}
+	}()
+	var version int
+	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		return nil, err
+	}
+	if version != schemaVersion {
+		return nil, fmt.Errorf("%w: schema version %d, want %d", errRebuild, version, schemaVersion)
+	}
+	var check string
+	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil {
+		return nil, err
+	}
+	if check != "ok" {
+		return nil, fmt.Errorf("%w: integrity check failed: %s", errRebuild, check)
+	}
 	idx := &Index{db: db, store: st}
 	if err := idx.Sync(); err != nil {
-		_ = db.Close()
-		removeDBFiles(dbPath)
-		db, err2 := createFreshDB(dbPath)
-		if err2 != nil {
-			return nil, fmt.Errorf("rebuild index db: %w", err2)
-		}
-		idx.db = db
-		if err2 := idx.Sync(); err2 != nil {
-			_ = db.Close()
-			return nil, fmt.Errorf("sync rebuilt index: %w", err2)
-		}
+		return nil, fmt.Errorf("sync index: %w", err)
 	}
 	return idx, nil
 }
 
-// Close closes the underlying SQLite connection.
-func (idx *Index) Close() error {
-	if idx.db == nil {
-		return nil
-	}
-	return idx.db.Close()
-}
-
-func openAndVerify(dbPath string) (*sql.DB, error) {
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite", dbPath)
+func rebuildIfNeeded(st *store.Store) error {
+	path := st.IndexPath()
+	lease, err := acquireCacheLease(path, "exclusive")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	var version int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	if version != schemaVersion {
-		_ = db.Close()
-		return nil, fmt.Errorf("schema version mismatch: got %d, want %d", version, schemaVersion)
-	}
-	var check string
-	if err := db.QueryRow("PRAGMA quick_check").Scan(&check); err != nil || check != "ok" {
-		_ = db.Close()
-		return nil, fmt.Errorf("integrity check failed: %v (%s)", err, check)
-	}
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return db, nil
-}
+	defer func() { _ = lease.close() }()
 
-func createFreshDB(dbPath string) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", dbPath)
+	// Another initializer may have repaired the cache while we waited.
+	idx, err := openSynced(st)
+	if err == nil {
+		return idx.db.Close()
+	}
+	if !needsRebuild(err) {
+		return err
+	}
+	for _, suffix := range []string{"-wal", "-shm", ""} {
+		if err := os.Remove(path + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	db, err := openSQLite(path, "immediate")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;"); err != nil {
-		_ = db.Close()
-		return nil, err
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
+		return err
 	}
-	if _, err := db.Exec(schemaSQL); err != nil {
-		_ = db.Close()
-		return nil, err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
 	}
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
-		_ = db.Close()
-		return nil, err
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(schemaSQL); err != nil {
+		return err
 	}
-	return db, nil
-}
-
-func removeDBFiles(dbPath string) {
-	_ = os.Remove(dbPath)
-	_ = os.Remove(dbPath + "-wal")
-	_ = os.Remove(dbPath + "-shm")
+	if _, err := tx.Exec(fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // Sync incrementally updates the SQLite index from .keel/ YAML files.
 func (idx *Index) Sync() error {
+	// Acquire the WAL writer lock before observing YAML and cached file state.
+	// Concurrent syncs cannot act on a stale cache snapshot or race to upgrade
+	// a read transaction to a write transaction.
+	tx, err := idx.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
 	files, err := idx.store.ScanEntityFiles()
 	if err != nil {
 		return err
@@ -222,7 +312,7 @@ func (idx *Index) Sync() error {
 		entityID string
 	}
 	existing := make(map[string]cachedFile)
-	rows, err := idx.db.Query("SELECT path, mtime_ns, sha256, entity_id FROM file_state")
+	rows, err := tx.Query("SELECT path, mtime_ns, sha256, entity_id FROM file_state")
 	if err != nil {
 		return err
 	}
@@ -235,17 +325,9 @@ func (idx *Index) Sync() error {
 		}
 		existing[p] = cachedFile{mtimeNS: m, sha256: h, entityID: eid}
 	}
-	if err := rows.Close(); err != nil {
+	if err := rows.Err(); err != nil {
 		return err
 	}
-
-	tx, err := idx.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
 
 	seen := make(map[string]bool, len(files))
 	for i := range files {
