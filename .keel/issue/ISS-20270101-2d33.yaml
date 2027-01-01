@@ -2,8 +2,9 @@ id: ISS-20270101-2d33
 type: issue
 kind: task
 title: Support multiple Systems on Issues
-status: open
+status: in_progress
 triage: ready-for-agent
+assignee: epic-coordinator
 parent: ISS-20270101-0162
 blocked_by:
   - ISS-20270101-8a74
@@ -27,4 +28,4 @@ acceptance_criteria:
   - text: Compare converted Issue IDs, comments, history, edges and criteria with the prior Store, accounting for ordinary work updates. Record successful check with the rebuilt CLI and mise run check.
     done: false
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:03:08Z
+updated_at: 2027-01-01T11:13:29Z
