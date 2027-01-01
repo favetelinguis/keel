@@ -2,7 +2,7 @@ id: ISS-20270101-78b8
 type: issue
 kind: task
 title: Adopt Matt Pocock’s ADR format and Git-backed lifecycle
-status: in_progress
+status: closed
 triage: ready-for-agent
 assignee: epic-coordinator
 parent: ISS-20270101-0162
@@ -21,12 +21,18 @@ description: |
   Closes stories 6–7 (direct decisions and replacement), AC 3, 6 and 7 including the combined membership and integrity evidence from earlier slices. Contributes to AC 1, 14 and 15.
 acceptance_criteria:
   - text: CLI tests round-trip minimal and extended ADRs with one or several Systems, including a decision with no matching Requirement. Reject missing, duplicate and undeclared members, including an empty catalog. Verify any-member filtering, unique results, YAML, show, list, search and context alongside the Requirement cases.
-    done: false
+    done: true
   - text: Commit an ADR baseline in a temporary repo, replace it and remove the old record. Check passes, Git can retrieve the old text, and only the new decision appears in current search and context after incremental sync and rebuild.
-    done: false
+    done: true
   - text: Tests confirm obsolete lifecycle commands, flags, sources and input fields are unavailable or rejected, with no residual status, supersession or Seal metadata in templates, projections or help. Git diff/base behavior still works.
-    done: false
+    done: true
   - text: Combined regression tests preserve invalid-structure, dangling-reference, glossary and topology checks at configured severities. Record successful rebuilt CLI validation of the rewritten Store and mise run check without anchor or immutability checks.
-    done: false
+    done: true
+comments:
+  - author: epic-coordinator
+    body: Integration review of c8a2e8e verified minimal and extended multi-System ADRs, independent retrieval, Git-only history after replacement, obsolete inputs rejected, and configured integrity checks. Rebuilt check and mise run check passed.
+    created_at: 2027-01-01T11:48:22Z
+close_reason: Implemented and verified on the epic integration branch.
+closed_at: 2027-01-01T11:48:22Z
 created_at: 2027-01-01T11:03:08Z
-updated_at: 2027-01-01T11:35:10Z
+updated_at: 2027-01-01T11:48:22Z
